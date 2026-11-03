@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.0';
+const VERSION = '3.1';
 const APP = 'مستخرج النصوص (مكتبة الفقاهة)';
 
 /* ───────── single instance / upgrade over an older version ───────── */
@@ -69,6 +69,7 @@ const DEFAULTS = {
   footMode: 'page', footSep: '__________', keepMarks: true, stripTashkeel: false,
   header: true, blankLine: true, bom: false, eol: 'lf',
   workers: 3, delayMs: 300, retries: 4, crawlMax: 3000,
+  folds: { save: false, fmt: false, net: false },
 };
 let S;
 try { S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('faqaha-settings') || '{}')); } catch (e) { S = Object.assign({}, DEFAULTS); }
@@ -271,7 +272,8 @@ function scopeDesc(spec, book) {
   if (spec.scope === 'range') return (spec.range.label ? `«${spec.range.label}»، ` : '') + `الجزء ${spec.range.vol}، الصفحات ${spec.range.from}-${spec.range.to}`;
   return book.volumes.length > 1 ? `الكتاب كاملاً (${book.volumes.length} جزءاً)` : 'الكتاب كاملاً';
 }
-const subjFileName = (base, sbj, k, n) => safeName(`${base} - ${n > 1 ? String(k + 1).padStart(2, '0') + ' ' : ''}${sbj.label.slice(0, 90)}`) + '.txt';
+const capName = (s, n) => safeName(String(s || '').slice(0, n)).replace(/[\s.\-–—،,]+$/, '') || 'book';
+const subjFileName = (base, sbj, k, n) => capName(`${base} - ${n > 1 ? String(k + 1).padStart(2, '0') + ' ' : ''}${sbj.label}`, 110) + '.txt';
 const baseNameFor = (book, spec, o) => safeName(fill(o.nameTpl, { title: book.title || '', author: book.author || '', id: book.id || '', scope: scopeText(spec, o) }));
 function targetVols(book, spec) {
   if (spec.scope === 'vols') return book.volumes.filter(v => spec.vols.includes(v));
@@ -390,6 +392,38 @@ footer .qinfo{font-size:12.5px;color:var(--steelL);margin-right:auto}
 .toc button[aria-checked=true] .box{background:var(--tealD);border-color:var(--tealD)}
 .toc button[aria-checked=true] .box::after{content:"";position:absolute;left:4px;top:0;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .subj{font-size:13.5px;margin-top:3px}
+.toc{user-select:none}
+.tvh{position:sticky;top:0;z-index:1;background:var(--mist);color:var(--slate);font:700 12.5px "Segoe UI",Tahoma,sans-serif;padding:4px 10px;display:flex;justify-content:space-between}
+.tvh span{background:var(--slate);color:#fff;border-radius:9px;padding:0 7px;font-size:11.5px}
+.tvh.loading{background:#fff6e5;color:#8a5a12}
+section.fold>h3.foldh{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+section.fold>h3 .ft{flex:none}
+section.fold>h3 .sum{flex:1;min-width:0;font-weight:400;font-size:12.5px;color:#eef3f7;opacity:.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+section.fold>h3 .chev{flex:none;transition:transform .15s}
+section.fold.closed>h3 .chev{transform:rotate(90deg)}
+section.fold.closed>.in{display:none}
+section.fold:not(.closed)>h3 .sum{visibility:hidden}
+.qh{background:var(--mist);color:var(--slate);font:700 13px "Segoe UI",Tahoma,sans-serif;padding:6px 12px;display:flex;justify-content:space-between;align-items:center}
+.qh span{background:var(--slate);color:#fff;border-radius:9px;padding:0 8px;font-size:11.5px}
+.job.run{background:#f2fbfb;border-right:4px solid var(--teal)}
+.toast{display:flex;gap:8px;align-items:flex-start;background:#fff;color:var(--ink);border-right:5px solid var(--teal);padding:8px 10px;margin:0 0 8px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.35);animation:tin .2s ease-out}
+.toast[hidden]{display:none}
+.toast.ok{border-right-color:#2e9b57}.toast.err{border-right-color:var(--red)}.toast.warn{border-right-color:var(--orange)}.toast.info{border-right-color:var(--teal)}
+.toast .tx{flex:1;min-width:0;word-break:break-word}
+.toast .btn{background:#fff;color:var(--slate);border-color:var(--steelL);flex:none}
+.toast .btn:hover{border-color:var(--slate);color:var(--slate)}
+.toast .tclose{background:none;border:0;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:0 2px}
+@keyframes tin{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+footer .btn.primary.added{background:#2e9b57;border-color:#2e9b57;color:#fff}
+.count.pulse{animation:pl .9s ease-out 2}
+@keyframes pl{50%{transform:scale(1.45)}}
+.bar.flash>div{background:#2e9b57}
+.dlg{position:absolute;inset:0;background:rgba(15,25,35,.55);display:flex;align-items:center;justify-content:center;z-index:5;padding:20px}
+.dlg[hidden]{display:none}
+.dbox{background:#fff;max-width:380px;width:100%;border-top:4px solid var(--orange);padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.dtx{white-space:pre-line;font-size:14px;margin-bottom:12px}
+.dbox .btn.primary.danger{background:var(--red);border-color:var(--red)}
+@media (prefers-reduced-motion:reduce){.toast,.count.pulse{animation:none}}
 .toc button .t{flex:1}
 .toc button .pg{font:12px "Segoe UI",Tahoma,sans-serif;color:var(--muted);white-space:nowrap}
 .tocsel{margin-top:8px;font-size:13px}
@@ -465,13 +499,14 @@ root.innerHTML = `<style>${CSS}</style>
    </div></section>
 
    <section id="tocSec"><h3>فهرس الكتاب</h3><div class="in">
-    <div class="row">الجزء <select id="tVol"></select><input id="tq" class="grow" placeholder="ابحث في العناوين"></div>
+    <div class="row">الجزء <select id="tVol"></select><input id="tq" class="grow" placeholder="ابحث في عناوين الكتاب كله"></div>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="tAll">تحديد كل الظاهر</button><button class="btn small" id="tNone">إلغاء الظاهر</button><span class="hint" id="tocCount"></span></div>
     <div id="tocBox"><div class="empty">اختر كتاباً ليظهر فهرسه هنا.</div></div>
-    <p class="hint">علّم ما تريد من المواضيع، ولو من أجزاء مختلفة. الضغط مع Shift يعلّم كل ما بين آخر عنوان ضغطته وهذا العنوان. العناوين المتتالية المعلَّمة تُعامَل موضوعاً واحداً، والعنوان الذي تحته عناوين فرعية يأخذها معه.</p>
+    <p class="hint">اضغط عنواناً لتعليمه، أو اضغط واسحب فوق العناوين لتعليم كثير منها دفعة واحدة (والسحب من عنوان معلَّم يلغي). الضغط مع Shift يعلّم كل ما بين آخر عنوان ضغطته وهذا العنوان. ابحث ثم اضغط «تحديد كل الظاهر» لتعليم كل النتائج. العناوين المتتالية المعلَّمة تُعامَل موضوعاً واحداً، والعنوان الذي تحته عناوين فرعية يأخذها معه.</p>
     <div class="tocsel" id="tocSel"></div>
    </div></section>
 
-   <section><h3>اسم الملف ومكان الحفظ</h3><div class="in">
+   <section class="fold" data-fold="save"><h3 class="foldh" role="button" tabindex="0"><span class="ft">اسم الملف ومكان الحفظ</span><span class="sum" id="sum-save"></span><span class="chev">▾</span></h3><div class="in">
     <div class="row"><input data-k="nameTpl" class="grow"></div>
     <p class="hint">الرموز: {title} العنوان، {author} المؤلف، {id} رقم الكتاب، {scope} النطاق المختار.</p>
     <div id="splitVol">
@@ -495,7 +530,7 @@ root.innerHTML = `<style>${CSS}</style>
     </div>
    </div></section>
 
-   <section><h3>تنسيق النص</h3><div class="in">
+   <section class="fold" data-fold="fmt"><h3 class="foldh" role="button" tabindex="0"><span class="ft">تنسيق النص</span><span class="sum" id="sum-fmt"></span><span class="chev">▾</span></h3><div class="in">
     <label><input type="checkbox" data-k="markers"> علامة في بداية كل صفحة</label>
     <div class="sub" id="markerSub"><div class="row"><input data-k="markerTpl" class="grow"></div><p class="hint">الرموز: {vol} الجزء، {page} الصفحة.</p></div>
     <div class="row" style="margin:6px 0">الهوامش
@@ -515,14 +550,14 @@ root.innerHTML = `<style>${CSS}</style>
     <pre class="preview" id="preview">ستظهر هنا صفحة من الكتاب بالتنسيق الذي اخترته.</pre>
    </div></section>
 
-   <section><h3>الشبكة والذاكرة</h3><div class="in">
+   <section class="fold" data-fold="net"><h3 class="foldh" role="button" tabindex="0"><span class="ft">الشبكة والذاكرة</span><span class="sum" id="sum-net"></span><span class="chev">▾</span></h3><div class="in">
     <div class="grid2">
      <label>طلبات متزامنة <input type="number" data-k="workers" min="1" max="8"></label>
      <label>مهلة بين الطلبات (ms) <input type="number" data-k="delayMs" min="0" step="50"></label>
      <label>محاولات عند الفشل <input type="number" data-k="retries" min="1" max="10"></label>
     </div>
-    <p class="hint">كل صفحة تُجلب تُحفظ في ذاكرة المتصفح، فإذا انقطع العمل يكمل من حيث توقف ولا يعيد ما جُلب.</p>
-    <div class="row" style="margin-top:6px"><button class="btn small warn" id="clearBook">مسح الصفحات المحفوظة لهذا الكتاب</button><span id="cacheInfo" class="hint"></span></div>
+    <p class="hint">كل صفحة تُجلب تُحفظ في ذاكرة المتصفح، فإذا انقطع العمل يكمل من حيث توقف ولا يعيد ما جُلب. الصفحات التي وصلت فارغة تُجلب من جديد في كل مرة.</p>
+    <div class="row" style="margin-top:6px"><button class="btn small warn" id="clearBook">إعادة الجلب من الموقع لهذا الكتاب</button><span id="cacheInfo" class="hint"></span></div>
     <div class="row" style="margin-top:6px"><button class="btn small" id="resetSet">إعادة الإعدادات الافتراضية</button></div>
    </div></section>
   </div>
@@ -567,6 +602,7 @@ root.innerHTML = `<style>${CSS}</style>
   </div>
  </main>
  <footer>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden><div class="tx" id="toastTx"></div><button class="btn small" id="toastAct" hidden></button><button class="tclose" id="toastX" aria-label="إغلاق">×</button></div>
   <div class="bar"><div id="barFill"></div></div>
   <div class="status" id="status">جاهز.</div>
   <div class="actions">
@@ -576,13 +612,15 @@ root.innerHTML = `<style>${CSS}</style>
    <span class="qinfo" id="qInfo"></span>
   </div>
  </footer>
+ <div class="dlg" id="dlg" hidden><div class="dbox" role="alertdialog" aria-modal="true" aria-labelledby="dlgTx"><div class="dtx" id="dlgTx"></div>
+  <div class="actions"><button class="btn primary" id="dlgOk">نعم</button><button class="btn" id="dlgNo">تراجع</button></div></div></div>
 </div>`;
 
 const $ = s => root.querySelector(s);
 const $$ = s => Array.from(root.querySelectorAll(s));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => new Date().toISOString().slice(0, 10);
-const fnd = n => String(n).replace(/\.txt$/, '\u200E.txt');
+const fnd = n => String(n).replace(/^([\s\S]*?)(\.txt)$/, '\u2068$1\u2069\u2068$2\u2069');   // keeps «…ص90-100.txt» in the right order
 const pagesTxt = n => n === 1 ? 'صفحة واحدة' : n === 2 ? 'صفحتان' : n <= 10 ? `${n} صفحات` : `${n} صفحة`;
 const times = n => n === 2 ? 'مرتين' : n <= 10 ? `${n} مرات` : `${n} مرة`;
 
@@ -598,6 +636,27 @@ function log(msg, cls) {
 }
 const status = (html, pct) => { $('#status').innerHTML = html; if (pct != null) $('#barFill').style.width = Math.max(0, Math.min(100, pct)) + '%'; };
 const msg = html => { $('#msg').innerHTML = html; };
+/* short notice above the buttons, with an optional action */
+let toastTimer;
+function toast(html, kind = 'info', action = null, ms = 7000) {
+  const t = $('#toast');
+  t.className = 'toast ' + kind; $('#toastTx').innerHTML = html;
+  const a = $('#toastAct');
+  if (action) { a.hidden = false; a.textContent = action.label; a.onclick = () => { action.fn(); }; } else a.hidden = true;
+  t.hidden = false; t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+/* confirmation inside the panel; resolves true / false */
+function ask(text, okLabel = 'نعم', danger = true) {
+  return new Promise(res => {
+    const d = $('#dlg'); $('#dlgTx').textContent = text;
+    const ok = $('#dlgOk'); ok.textContent = okLabel; ok.classList.toggle('danger', danger);
+    const done = v => { d.hidden = true; ok.onclick = null; $('#dlgNo').onclick = null; d.onkeydown = null; res(v); };
+    ok.onclick = () => done(true); $('#dlgNo').onclick = () => done(false);
+    d.onkeydown = e => { if (e.key === 'Escape') done(false); };
+    d.hidden = false; $('#dlgNo').focus();
+  });
+}
 
 /* tabs */
 $$('nav button').forEach(b => b.addEventListener('click', () => {
@@ -615,9 +674,9 @@ window.__faqahaTool = {
 };
 $('#min').onclick = () => { $('#panel').hidden = true; $('#pill').hidden = false; };
 $('#pill').onclick = () => { $('#panel').hidden = false; $('#pill').hidden = true; };
-$('#close').onclick = () => {
+$('#close').onclick = async () => {
   if (state.runner || state.crawling) {
-    if (!confirm('هناك عملية جارية. إغلاق الأداة يوقفها، ويبقى ما جُلب محفوظاً. هل تريد الإغلاق؟')) return;
+    if (!(await ask('هناك عملية جارية. إغلاق الأداة يوقفها، ويبقى ما جُلب محفوظاً. هل تريد الإغلاق؟', 'إغلاق'))) return;
     state.cancelJid = state.current && state.current.jid; state.stopCrawl = true; state.stopAll = true;
   }
   host.remove(); delete window.__faqahaTool;
@@ -641,6 +700,24 @@ function bindSettings() {
     });
   });
 }
+$('#toastX').onclick = () => { $('#toast').hidden = true; };
+/* collapsible settings, with a one-line summary when closed */
+function applyFolds() {
+  $$('section.fold').forEach(sec => sec.classList.toggle('closed', !(S.folds && S.folds[sec.dataset.fold])));
+}
+$$('section.fold>h3').forEach(h => {
+  const t = () => { const k = h.parentNode.dataset.fold; S.folds = Object.assign({}, S.folds, { [k]: !(S.folds && S.folds[k]) }); saveSettings(); applyFolds(); };
+  h.addEventListener('click', t);
+  h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t(); } });
+});
+function updateSums() {
+  const where = S.dest === 'folder' ? `المجلد «${state.dirHandle ? state.dirHandle.name : 'لم يُختر'}»` : 'التنزيلات';
+  const split = S.scope === 'subjects' ? (S.subjSplit === 'perSubject' ? 'ملف لكل موضوع' : 'ملف واحد') : (S.split === 'perVol' ? 'ملف لكل جزء' : 'ملف واحد');
+  $('#sum-save').textContent = `${where}${(S.dest === 'folder' || EXT) && S.subfolder ? ' / مجلد فرعي' : ''}، ${split}`;
+  const fm = { page: 'الهوامش آخر كل صفحة', volume: 'الهوامش آخر الجزء', none: 'بلا هوامش' }[S.footMode];
+  $('#sum-fmt').textContent = [S.markers ? 'علامات الصفحات' : 'بلا علامات صفحات', fm, S.stripTashkeel ? 'بلا تشكيل' : ''].filter(Boolean).join('، ');
+  $('#sum-net').textContent = `${S.workers} طلبات متزامنة، مهلة ${S.delayMs}ms`;
+}
 function refreshUI() {
   $('#volsSub').hidden = S.scope !== 'vols';
   $('#rangeSub').hidden = S.scope !== 'range';
@@ -656,15 +733,15 @@ function refreshUI() {
   $('#folderSub').hidden = S.dest !== 'folder';
   $('#subL').style.display = S.dest === 'folder' || EXT ? '' : 'none';
   if (state.book) {
-    const spec = curSpec(), b = baseNameFor(state.book, spec, S);
+    const spec = curSpec(), b = capName(baseNameFor(state.book, spec, S), 100);
     const v1 = targetVols(state.book, spec)[0] || '1';
     const subs = state.subjects || [];
     const names = S.scope === 'subjects' && S.subjSplit === 'perSubject' && subs.length
       ? [subjFileName(b, subs[0], 0, subs.length), ...(subs.length > 1 ? ['…'] : [])]
-      : S.scope !== 'subjects' && S.split === 'perVol' ? [b + fill(S.volSuffix, { vol: v1 }) + '.txt', '…'] : [b + '.txt'];
-    $('#fnamePrev').textContent = ((S.dest === 'folder' || EXT) && S.subfolder ? b + ' / ' : '') + names.map(fnd).join('  ');
+      : S.scope !== 'subjects' && S.split === 'perVol' ? [capName(capName(b, 90) + fill(S.volSuffix, { vol: v1 }), 110) + '.txt', '…'] : [b + '.txt'];
+    $('#fnamePrev').textContent = ((S.dest === 'folder' || EXT) && S.subfolder ? capName(state.book.title, 60) + ' / ' : '') + names.map(fnd).join('  ');
   } else $('#fnamePrev').textContent = '—';
-  renderPreview(); updateControls();
+  updateSums(); renderPreview(); updateControls();
 }
 function renderPreview() {
   const p = state.preview; if (!p) return;
@@ -700,7 +777,7 @@ async function loadBook(ref) {
     state.selVols = new Set(r.vol && vols.includes(r.vol) ? [r.vol] : []);
     state.rangeVol = r.vol && vols.includes(r.vol) ? r.vol : firstVol;
     renderBook();
-    state.subj = new Map(); state.subjects = []; state.tocLast = null; $('#tocSel').innerHTML = ''; $('#tq').value = '';
+    state.subj = new Map(); state.subjects = []; state.tocLast = null; previewKey = ''; $('#tocSel').innerHTML = ''; $('#tq').value = ''; tocCur = null;
     await setRangeVol(state.rangeVol, r.vol === state.rangeVol ? r.page : null);
     showToc(state.rangeVol);
     log(`فُتح الكتاب: ${state.book.title} — ${state.book.author} (رقم ${r.id}، ${vols.length} جزءاً)`, 's');
@@ -782,44 +859,94 @@ async function loadToc(id, vol) {
     if (!e.length) break;
     entries.push(...e);
   }
-  const res = { entries, tocVol: link.vol, tocPage: link.page };
+  const res = { entries, tocVol: link.vol, tocPage: link.page, link: link.vol + '|' + link.page };
   if (entries.length) await IDB.set('kv', 'toc:' + key, res);
   return (TOC[key] = res);
 }
-let tocCur = null, tocVisible = [];
+let tocCur = null;            // the volume being browsed
+let tocRows = [];             // rows on screen, in order: [{ tv, i }]
+const subjKey = (tv, i) => tv + '|' + i;
+const tocOf = tv => state.book && TOC[state.book.id + '|' + tv];
+let allTocs = { id: null, loading: false, done: false, n: 0 };
+
 async function showToc(vol) {
   const b = state.book; if (!b) return;
   $('#tVol').value = vol;
-  $('#tocBox').innerHTML = '<div class="empty">جارٍ قراءة الفهرس…</div>';
+  tocCur = { vol };
+  if (!tocOf(vol)) $('#tocBox').innerHTML = '<div class="empty">جارٍ قراءة الفهرس…</div>';
   try {
-    const toc = await loadToc(b.id, vol);
+    await loadToc(b.id, vol);
     if (!state.book || state.book.id !== b.id) return;
-    tocCur = { vol, toc };
-    renderToc();
+    renderToc(false);
   } catch (e) { $('#tocBox').innerHTML = `<div class="empty">تعذّرت قراءة الفهرس: ${esc(e.message)}</div>`; }
 }
-const subjKey = (tv, i) => tv + '|' + i;
-function renderToc() {
-  if (!tocCur) return;
-  const E = tocCur.toc.entries;
-  if (!E.length) { $('#tocBox').innerHTML = '<div class="empty">لا يوجد فهرس لهذا الجزء في الموقع. اختر الصفحات يدوياً من «صفحات من جزء واحد».</div>'; return; }
-  const words = norm($('#tq').value).split(/\s+/).filter(Boolean);
-  const multiVol = E.some(e => e.vol !== tocCur.vol);
-  const rows = []; tocVisible = [];
-  E.forEach((e, i) => {
-    if (words.length && !words.every(w => norm(e.t).includes(w))) return;
-    tocVisible.push(i);
-    const on = state.subj.has(subjKey(tocCur.vol, i));
-    rows.push(`<button role="checkbox" data-ti="${i}" aria-checked="${on}" style="padding-right:${10 + (e.lv - 1) * 16}px"><span class="box"></span><span class="t">${esc(e.t)}</span><span class="pg">${multiVol ? 'ج' + esc(e.vol) + ' ' : ''}ص ${e.page}</span></button>`);
-  });
-  $('#tocBox').innerHTML = `<div class="toc">${rows.join('') || '<div class="empty" style="margin:8px">لا عناوين مطابقة.</div>'}</div>`;
+/* reads every volume's index once (cached afterwards), so search covers the whole book */
+async function loadAllTocs() {
+  const b = state.book; if (!b) return;
+  if (allTocs.id === b.id && (allTocs.loading || allTocs.done)) return;
+  allTocs = { id: b.id, loading: true, done: false, n: 0 };
+  for (const v of b.volumes) {
+    if (!state.book || state.book.id !== b.id) return;
+    try { await loadToc(b.id, v); } catch (e) { log(`تعذّرت قراءة فهرس الجزء ${v}: ${e.message}`, 'e'); }
+    allTocs.n++;
+    if ($('#tq').value.trim()) renderToc(true);
+  }
+  allTocs.loading = false; allTocs.done = true;
+  if ($('#tq').value.trim()) renderToc(true);
 }
+function rowHtml(tv, i, e, showVol) {
+  const on = state.subj.has(subjKey(tv, i));
+  return `<button role="checkbox" data-tv="${esc(tv)}" data-ti="${i}" aria-checked="${on}" style="padding-right:${10 + (e.lv - 1) * 16}px"><span class="box"></span><span class="t">${esc(e.t)}</span><span class="pg">${showVol ? 'ج' + esc(e.vol) + ' ' : ''}ص ${e.page}</span></button>`;
+}
+function renderToc(keepScroll) {
+  const b = state.book; if (!b || !tocCur) return;
+  const box = $('#tocBox');
+  const prev = box.querySelector('.toc'); const top = prev ? prev.scrollTop : 0;
+  const words = norm($('#tq').value).split(/\s+/).filter(Boolean);
+  tocRows = [];
+  let html = '';
+  if (!words.length) {
+    const toc = tocOf(tocCur.vol);
+    if (!toc) { box.innerHTML = '<div class="empty">جارٍ قراءة الفهرس…</div>'; return; }
+    const E = toc.entries;
+    if (!E.length) { box.innerHTML = '<div class="empty">لا يوجد فهرس لهذا الجزء في الموقع. اختر الصفحات يدوياً من «صفحات من جزء واحد».</div>'; $('#tocCount').textContent = ''; return; }
+    const multi = E.some(e => e.vol !== tocCur.vol);
+    E.forEach((e, i) => { tocRows.push({ tv: tocCur.vol, i }); html += rowHtml(tocCur.vol, i, e, multi); });
+    $('#tocCount').textContent = `${E.length} عنواناً في الجزء ${tocCur.vol}`;
+  } else {
+    const seen = new Set();
+    for (const v of b.volumes) {
+      const toc = tocOf(v); if (!toc || !toc.entries.length) continue;
+      if (toc.link) { if (seen.has(toc.link)) continue; seen.add(toc.link); }
+      const part = [];
+      toc.entries.forEach((e, i) => { if (words.every(w => norm(e.t).includes(w))) { tocRows.push({ tv: v, i }); part.push(rowHtml(v, i, e, true)); } });
+      if (part.length) html += `<div class="tvh">الجزء ${esc(v)}<span>${part.length}</span></div>` + part.join('');
+    }
+    const loading = allTocs.loading && allTocs.id === b.id;
+    if (loading) html = `<div class="tvh loading">جارٍ قراءة فهارس الأجزاء ${allTocs.n} / ${b.volumes.length}…</div>` + html;
+    if (!tocRows.length && !loading) html = '<div class="empty" style="margin:8px">لا عناوين مطابقة في فهارس الكتاب كله.</div>';
+    $('#tocCount').textContent = `${tocRows.length} نتيجة في الكتاب كله`;
+  }
+  box.innerHTML = `<div class="toc">${html}</div>`;
+  if (keepScroll) box.querySelector('.toc').scrollTop = top;
+}
+/* tick marks are updated in place, so the list never jumps */
+function syncRows() {
+  $$('#tocBox [data-ti]').forEach(r => r.setAttribute('aria-checked', state.subj.has(subjKey(r.dataset.tv, r.dataset.ti))));
+}
+const setSubj = (tv, i, on) => on ? state.subj.set(subjKey(tv, i), true) : state.subj.delete(subjKey(tv, i));
+function setHeading(tv, i, on) {                // a heading takes its sub-headings with it
+  const E = tocOf(tv).entries;
+  setSubj(tv, i, on);
+  for (let k = i + 1; E[k] && E[k].lv > E[i].lv && E[k].vol === E[i].vol; k++) setSubj(tv, k, on);
+}
+const rowPos = (tv, i) => tocRows.findIndex(r => r.tv === tv && r.i === i);
 const cleanHead = t => t.replace(/^\s*\[|\]\s*$/g, '').replace(/\s+/g, ' ').trim();
 async function computeSubjects() {
   const b = state.book, out = [], groups = {};
   for (const k of state.subj.keys()) { const c = k.lastIndexOf('|'); (groups[k.slice(0, c)] = groups[k.slice(0, c)] || []).push(+k.slice(c + 1)); }
   for (const tv of Object.keys(groups)) {
-    const toc = TOC[b.id + '|' + tv]; if (!toc) continue;
+    const toc = tocOf(tv); if (!toc) continue;
     const E = toc.entries, idx = groups[tv].sort((x, y) => x - y);
     for (let s0 = 0; s0 < idx.length;) {
       let e = s0;
@@ -827,7 +954,7 @@ async function computeSubjects() {
       const a = idx[s0], z = idx[e], vol = E[a].vol;
       const [, last] = await volRange(b.id, vol);
       const nxt = E[z + 1];
-      let to = nxt && nxt.vol === vol ? Math.max(E[z].page, nxt.page)          // include the page where the next heading starts
+      const to = nxt && nxt.vol === vol ? Math.max(E[z].page, nxt.page)      // include the page where the next heading starts
         : toc.tocVol === vol ? Math.max(E[z].page, toc.tocPage - 1) : last;
       out.push({ tv, a, z, vol, from: E[a].page, to: Math.max(E[a].page, Math.min(to, last)), label: z > a ? `${cleanHead(E[a].t)} إلى ${cleanHead(E[z].t)}` : cleanHead(E[a].t) });
       s0 = e + 1;
@@ -836,42 +963,75 @@ async function computeSubjects() {
   const vi = v => b.volumes.indexOf(v);
   return out.sort((x, y) => vi(x.vol) - vi(y.vol) || x.from - y.from || x.a - y.a);
 }
+let previewKey = '';
 async function subjectsChanged() {
+  if (!state.book) return;
   state.subjects = await computeSubjects();
   if (state.subjects.length && S.scope !== 'subjects') { S.scope = 'subjects'; saveSettings(); bindSettings(); }
   const L = state.subjects;
   $('#subjHint').textContent = L.length ? `المعلَّم: ${L.length === 1 ? 'موضوع واحد' : L.length + ' مواضيع'}، ${pagesTxt(L.reduce((n, x) => n + x.to - x.from + 1, 0))} تقريباً.` : 'علّم المواضيع في قسم «فهرس الكتاب» أدناه.';
-  $('#tocSel').innerHTML = L.length ? `<div><span class="lbl">المواضيع المختارة :</span> <button class="linkish" id="tocClear">إلغاء الكل</button></div>` +
+  $('#tocSel').innerHTML = L.length ? `<div><span class="lbl">المواضيع المختارة (${L.length}) :</span> <button class="linkish" id="tocClear">إلغاء الكل</button></div>` +
     L.map((x, k) => `<div class="subj"><button class="linkish" data-rm="${k}" title="إزالة" aria-label="إزالة">✕</button> ${esc(x.label)} <span class="hint">(ج ${esc(x.vol)}، ص ${x.from}-${x.to})</span></div>`).join('') : '';
-  renderToc(); refreshUI();
-  const f = L[0];
-  if (f) try { const h = await getHTML(bookPath(state.book.id, f.vol, f.from)); const i2 = h && parsePage(h); if (i2) { state.preview = { vol: f.vol, page: f.from, rec: { b: i2.body, f: i2.foot } }; renderPreview(); } } catch (e) {}
-}
-$('#tocBox').addEventListener('click', e => {
-  const btn = e.target.closest('[data-ti]'); if (!btn || !tocCur) return;
-  const i = +btn.dataset.ti, E = tocCur.toc.entries, tv = tocCur.vol;
-  const last = state.tocLast && state.tocLast.tv === tv ? state.tocLast.i : null;
-  const setOn = (k, on) => on ? state.subj.set(subjKey(tv, k), true) : state.subj.delete(subjKey(tv, k));
-  if (e.shiftKey && last != null && last !== i) {
-    const lo = Math.min(last, i), hi = Math.max(last, i);
-    tocVisible.filter(k => k >= lo && k <= hi).forEach(k => setOn(k, true));
-  } else {
-    const on = !state.subj.has(subjKey(tv, i));
-    setOn(i, on);
-    for (let k = i + 1; E[k] && E[k].lv > E[i].lv && E[k].vol === E[i].vol; k++) setOn(k, on);   // sub-headings follow their heading
+  refreshUI();
+  const f = L[0], key = f ? `${f.vol}|${f.from}` : '';
+  if (f && key !== previewKey) {
+    previewKey = key;
+    try { const h = await getHTML(bookPath(state.book.id, f.vol, f.from)); const i2 = h && parsePage(h); if (i2 && previewKey === key) { state.preview = { vol: f.vol, page: f.from, rec: { b: i2.body, f: i2.foot } }; renderPreview(); } } catch (e) {}
   }
-  state.tocLast = { tv, i };
-  subjectsChanged();
+}
+/* press and drag over headings to tick (or untick) many at once; Shift-click ticks a range */
+let drag = null;
+$('#tocBox').addEventListener('pointerdown', e => {
+  const r = e.target.closest('[data-ti]'); if (!r || e.button !== 0) return;
+  e.preventDefault();
+  const tv = r.dataset.tv, i = +r.dataset.ti;
+  if (e.shiftKey && state.tocLast) {
+    const a = rowPos(state.tocLast.tv, state.tocLast.i), z = rowPos(tv, i);
+    if (a >= 0 && z >= 0) { for (let k = Math.min(a, z); k <= Math.max(a, z); k++) setSubj(tocRows[k].tv, tocRows[k].i, true); }
+    else setHeading(tv, i, true);
+    state.tocLast = { tv, i }; syncRows(); subjectsChanged(); return;
+  }
+  const on = !state.subj.has(subjKey(tv, i));
+  setHeading(tv, i, on);
+  drag = { on }; state.tocLast = { tv, i }; syncRows();
 });
-$('#tocSel').addEventListener('click', e => {
-  if (e.target.id === 'tocClear') { state.subj.clear(); subjectsChanged(); return; }
+$('#tocBox').addEventListener('pointerover', e => {
+  if (!drag) return;
+  const r = e.target.closest('[data-ti]'); if (!r) return;
+  setSubj(r.dataset.tv, +r.dataset.ti, drag.on); state.tocLast = { tv: r.dataset.tv, i: +r.dataset.ti }; syncRows();
+});
+$('#tocBox').addEventListener('pointermove', e => {
+  if (!drag) return;
+  const t = $('#tocBox .toc'); if (!t) return;
+  const rc = t.getBoundingClientRect();
+  if (e.clientY > rc.bottom - 28) t.scrollTop += 16; else if (e.clientY < rc.top + 28) t.scrollTop -= 16;
+});
+const endDrag = () => { if (drag) { drag = null; subjectsChanged(); } };
+document.addEventListener('pointerup', endDrag, true);
+$('#tocBox').addEventListener('click', e => {         // keyboard (Enter / Space)
+  if (e.detail !== 0) return;
+  const r = e.target.closest('[data-ti]'); if (!r) return;
+  const tv = r.dataset.tv, i = +r.dataset.ti;
+  setHeading(tv, i, !state.subj.has(subjKey(tv, i))); state.tocLast = { tv, i }; syncRows(); subjectsChanged();
+});
+$('#tAll').onclick = () => { tocRows.forEach(r => setSubj(r.tv, r.i, true)); syncRows(); subjectsChanged(); };
+$('#tNone').onclick = () => { tocRows.forEach(r => setSubj(r.tv, r.i, false)); syncRows(); subjectsChanged(); };
+$('#tocSel').addEventListener('click', async e => {
+  if (e.target.id === 'tocClear') {
+    if (!(await ask(`إلغاء اختيار المواضيع كلها (${state.subjects.length})؟`, 'إلغاء الكل'))) return;
+    state.subj.clear(); syncRows(); subjectsChanged(); return;
+  }
   const r = e.target.closest('[data-rm]'); if (!r) return;
   const x = state.subjects[+r.dataset.rm]; if (!x) return;
   for (let k = x.a; k <= x.z; k++) state.subj.delete(subjKey(x.tv, k));
-  subjectsChanged();
+  syncRows(); subjectsChanged();
 });
-$('#tVol').onchange = () => showToc($('#tVol').value);
-let tqTimer; $('#tq').addEventListener('input', () => { clearTimeout(tqTimer); tqTimer = setTimeout(renderToc, 120); });
+$('#tVol').onchange = () => { $('#tq').value = ''; showToc($('#tVol').value); };
+let tqTimer;
+$('#tq').addEventListener('input', () => {
+  clearTimeout(tqTimer);
+  tqTimer = setTimeout(() => { if ($('#tq').value.trim()) loadAllTocs(); renderToc(false); }, 150);
+});
 
 /* folder */
 async function restoreDir() {
@@ -882,7 +1042,7 @@ $('#pickDir').onclick = async () => {
     const h = await window.showDirectoryPicker({ id: 'faqaha', mode: 'readwrite' });
     state.dirHandle = h; await IDB.set('kv', 'dirHandle', h);
     $('#dirName').textContent = 'المجلد: ' + h.name;
-    S.dest = 'folder'; saveSettings(); bindSettings(); refreshUI();
+    S.dest = 'folder'; saveSettings(); bindSettings(); refreshUI(); toast(`سيُحفظ في المجلد «${esc(h.name)}».`, 'ok');
   } catch (e) { if (e.name !== 'AbortError') log('تعذّر اختيار المجلد: ' + e.message, 'e'); }
 };
 async function ensurePerm(h) {
@@ -899,14 +1059,18 @@ async function updateCacheInfo() {
 $('#clearBook').onclick = async () => {
   if (!state.book) return;
   if (state.current && state.current.book.id === state.book.id) { alert('هذا الكتاب قيد الاستخراج الآن.'); return; }
-  if (!confirm('سيُحذف ما جُلب من صفحات هذا الكتاب، وسيُعاد جلبها عند الاستخراج. متابعة؟')) return;
+  if (!(await ask(`ستُحذف الصفحات المحفوظة من «${state.book.title}»، وتُجلب من الموقع من جديد عند الاستخراج القادم. لا يمكن التراجع. متابعة؟`, 'احذف المحفوظ'))) return;
   await IDB.delPrefix('pages', state.book.id + '|'); updateCacheInfo(); log('مُسحت الصفحات المحفوظة للكتاب ' + state.book.id);
 };
-$('#resetSet').onclick = () => { S = Object.assign({}, DEFAULTS); saveSettings(); bindSettings(); refreshUI(); };
+$('#resetSet').onclick = async () => {
+  if (!(await ask('إعادة كل الإعدادات (الاسم، الحفظ، التنسيق، الشبكة) إلى قيمها الأولى؟', 'إعادة الإعدادات'))) return;
+  S = Object.assign({}, DEFAULTS); saveSettings(); bindSettings(); applyFolds(); refreshUI();
+};
 
 /* ───────── queue ───────── */
 const saveQueue = () => IDB.set('kv', 'queue', state.queue).catch(e => log('تعذّر حفظ قائمة الانتظار: ' + e.message, 'e'));
 const STATUS_TXT = { waiting: 'في الانتظار', running: 'جارٍ', done: 'تم', incomplete: 'ناقص', failed: 'فشل', cancelled: 'أُلغي' };
+const FINISHED = s => !['waiting', 'running'].includes(s);
 function updateControls() {
   const waiting = state.queue.filter(j => j.status === 'waiting').length;
   $('#qCount').textContent = waiting + (state.runner ? 1 : 0) || '';
@@ -916,31 +1080,66 @@ function updateControls() {
   $('#qInfo').textContent = waiting ? `في الانتظار: ${waiting}` : '';
   $('#qRun').disabled = state.runner || !waiting;
 }
+function jobRow(j, kind, pos, nWait) {
+  const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
+  let btns = '';
+  if (kind === 'wait') btns = `<button class="btn small" data-qa="up" data-j="${j.jid}" ${pos === 0 ? 'disabled' : ''} title="أبكر">▲</button><button class="btn small" data-qa="down" data-j="${j.jid}" ${pos === nWait - 1 ? 'disabled' : ''} title="أبعد">▼</button><button class="btn small" data-qa="now" data-j="${j.jid}">ابدأه الآن</button><button class="btn small warn" data-qa="rm" data-j="${j.jid}">حذف</button>`;
+  else if (j.status === 'incomplete' || j.status === 'failed' || j.status === 'cancelled') btns = `<button class="btn small" data-qa="retry" data-j="${j.jid}">إعادة المحاولة</button>${j.status === 'incomplete' ? `<button class="btn small" data-qa="save" data-j="${j.jid}">احفظ رغم النقص</button>` : ''}<button class="btn small" data-qa="rm" data-j="${j.jid}">إزالة</button>`;
+  else if (j.status === 'done') btns = `<button class="btn small" data-qa="hist" data-j="${j.jid}">عرض في السجل</button><button class="btn small" data-qa="rm" data-j="${j.jid}">إزالة</button>`;
+  const prog = kind === 'run' || (j.total && j.status !== 'done' && kind !== 'wait') ? `<div class="mini"><div style="width:${pct}%"></div></div>` : '';
+  const when = kind === 'fin' && j.ended ? `${j.ended.slice(0, 10)} ${new Date(j.ended).toLocaleTimeString('en-GB').slice(0, 5)}. ` : '';
+  const eta = kind === 'run' && j.eta ? `المتبقي ${j.eta}. ` : '';
+  return `<div class="job ${kind}"><div><span class="chip ${j.status}">${kind === 'wait' ? (pos === 0 ? 'التالي' : 'رقم ' + (pos + 1)) : STATUS_TXT[j.status]}</span><span class="t">${esc(j.book.title)}</span></div>
+   <div class="m">${esc(j.book.author)}. ${esc(j.desc)}. ${j.total ? `${j.done} / ${j.total} صفحة. ` : ''}${eta}${j.failed && j.failed.length ? `فشلت ${j.failed.length} صفحة. ` : ''}${when}${j.error ? esc(j.error) : ''}</div>
+   <div class="m">${esc(fnd(capName(j.name, 100) + '.txt'))}${j.dest === 'folder' ? ` ← مجلد ${esc(j.dirName || '')}` : ' ← التنزيلات'}</div>${prog}
+   <div class="row">${btns}</div></div>`;
+}
 function renderQueue() {
   const q = state.queue;
-  $('#qList').innerHTML = q.length ? q.map((j, i) => {
-    const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
-    let btns = '';
-    if (j.status === 'waiting') btns = `<button class="btn small" data-qa="up" data-j="${j.jid}" ${i === 0 ? 'disabled' : ''}>▲</button><button class="btn small" data-qa="down" data-j="${j.jid}" ${i === q.length - 1 ? 'disabled' : ''}>▼</button><button class="btn small warn" data-qa="rm" data-j="${j.jid}">حذف</button>`;
-    else if (j.status === 'incomplete' || j.status === 'failed' || j.status === 'cancelled') btns = `<button class="btn small" data-qa="retry" data-j="${j.jid}">إعادة المحاولة</button>${j.status === 'incomplete' ? `<button class="btn small" data-qa="save" data-j="${j.jid}">احفظ رغم النقص</button>` : ''}<button class="btn small" data-qa="rm" data-j="${j.jid}">إزالة</button>`;
-    else if (j.status === 'done') btns = `<button class="btn small" data-qa="hist" data-j="${j.jid}">عرض في السجل</button><button class="btn small" data-qa="rm" data-j="${j.jid}">إزالة</button>`;
-    const prog = j.status === 'running' || (j.total && j.status !== 'done') ? `<div class="mini"><div style="width:${pct}%"></div></div>` : '';
-    return `<div class="job"><div><span class="chip ${j.status}">${STATUS_TXT[j.status]}</span><span class="t">${esc(j.book.title)}</span></div>
-     <div class="m">${esc(j.book.author)}. ${esc(j.desc)}. ${j.total ? `${j.done} / ${j.total} صفحة. ` : ''}${j.failed && j.failed.length ? `فشلت ${j.failed.length} صفحة. ` : ''}${j.error ? esc(j.error) : ''}</div>
-     <div class="m">${esc(fnd(j.name + '.txt'))}${j.dest === 'folder' ? ` ← مجلد ${esc(j.dirName || '')}` : ' ← التنزيلات'}</div>${prog}
-     <div class="row">${btns}</div></div>`;
-  }).join('') : '<div class="empty" style="margin:10px">القائمة فارغة. اختر كتاباً واضغط «ابدأ الاستخراج»، وأثناء العمل يتحول الزر إلى «أضف إلى قائمة الانتظار».</div>';
+  const run = q.filter(j => j.status === 'running');
+  const wait = q.filter(j => j.status === 'waiting');
+  const fin = q.filter(j => FINISHED(j.status)).sort((a, b) => (b.ended || b.added).localeCompare(a.ended || a.added));
+  const sec = (title, n, rows) => `<div class="qh">${title}${n != null ? `<span>${n}</span>` : ''}</div>${rows}`;
+  $('#qList').innerHTML = q.length
+    ? (run.length ? sec('جارٍ الآن', null, run.map(j => jobRow(j, 'run')).join('')) : '') +
+      (wait.length ? sec('في الانتظار، بترتيب التشغيل', wait.length, wait.map((j, k) => jobRow(j, 'wait', k, wait.length)).join('')) : '') +
+      (fin.length ? sec('المنتهية، الأحدث أولاً', fin.length, fin.map(j => jobRow(j, 'fin')).join('')) : '')
+    : '<div class="empty" style="margin:10px">القائمة فارغة. اختر كتاباً واضغط «ابدأ الاستخراج»، وأثناء العمل يتحول الزر إلى «أضف إلى قائمة الانتظار».</div>';
   updateControls();
+}
+function moveWaiting(j, dir) {             // swap with the neighbouring waiting book in run order
+  const q = state.queue, wait = q.filter(x => x.status === 'waiting');
+  const k = wait.indexOf(j), other = wait[k + dir]; if (!other) return;
+  const a = q.indexOf(j), b = q.indexOf(other); [q[a], q[b]] = [q[b], q[a]];
+}
+function putFirstWaiting(j) {
+  const q = state.queue; q.splice(q.indexOf(j), 1);
+  const at = q.findIndex(x => x.status === 'waiting'); q.splice(at < 0 ? q.length : at, 0, j);
 }
 $('#qList').addEventListener('click', async e => {
   const b = e.target.closest('[data-qa]'); if (!b) return;
   const q = state.queue, i = q.findIndex(j => j.jid === b.dataset.j); if (i < 0) return;
   const j = q[i], a = b.dataset.qa;
-  if (a === 'up' && i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]];
-  else if (a === 'down' && i < q.length - 1) [q[i + 1], q[i]] = [q[i], q[i + 1]];
-  else if (a === 'rm') q.splice(i, 1);
-  else if (a === 'retry') { if (j.dest === 'folder' && j.dirHandle) await ensurePerm(j.dirHandle); j.status = 'waiting'; j.error = ''; j.failed = []; runQueue(); }
-  else if (a === 'save') { try { await finishJob(j, true); } catch (err) { log('خطأ في الحفظ: ' + err.message, 'e'); } }
+  if (a === 'up') moveWaiting(j, -1);
+  else if (a === 'down') moveWaiting(j, 1);
+  else if (a === 'now') {
+    if (j.dest === 'folder' && j.dirHandle) await ensurePerm(j.dirHandle);
+    putFirstWaiting(j);
+    if (state.current) { state.preempt = state.current.jid; state.cancelJid = state.current.jid; state.paused = false; log(`يبدأ الآن: ${j.book.title}، ويعود «${state.current.book.title}» ليكمل بعده.`); }
+    else runQueue();
+  }
+  else if (a === 'rm') {
+    const what = j.status === 'waiting' ? 'حذف هذا الكتاب من قائمة الانتظار؟' : 'إزالة هذا السطر من القائمة؟ (لا يُحذف الملف ولا سجله)';
+    if (!(await ask(`${what}\n«${j.book.title}» — ${j.desc}`, j.status === 'waiting' ? 'حذف' : 'إزالة'))) return;
+    q.splice(q.indexOf(j), 1);
+  }
+  else if (a === 'retry') {
+    if (j.dest === 'folder' && j.dirHandle) await ensurePerm(j.dirHandle);
+    j.status = 'waiting'; j.error = ''; j.failed = []; j.ended = null;
+    const at = q.findIndex(x => x.status === 'waiting' && x !== j); q.splice(q.indexOf(j), 1); q.splice(at < 0 ? q.length : (at > q.indexOf(j) ? at - 1 : at), 0, j);
+    runQueue();
+  }
+  else if (a === 'save') { try { await finishJob(j, true); } catch (err) { log('خطأ في الحفظ: ' + friendlyError(err), 'e'); } }
   else if (a === 'hist') { if (j.hid) showHist(j.hid); return; }
   saveQueue(); renderQueue();
 });
@@ -948,19 +1147,25 @@ $('#qRun').onclick = async () => {
   for (const j of state.queue) if (j.status === 'waiting' && j.dest === 'folder' && j.dirHandle) await ensurePerm(j.dirHandle);
   runQueue();
 };
-$('#qClear').onclick = () => { state.queue = state.queue.filter(j => j.status === 'waiting' || j.status === 'running'); saveQueue(); renderQueue(); };
+$('#qClear').onclick = async () => {
+  const n = state.queue.filter(j => FINISHED(j.status)).length; if (!n) return;
+  if (!(await ask(`إزالة ${n} من الكتب المنتهية من القائمة؟ (لا تُحذف الملفات ولا سجلها)`, 'إزالة'))) return;
+  state.queue = state.queue.filter(j => !FINISHED(j.status)); saveQueue(); renderQueue();
+};
 
 $('#start').onclick = async () => {
   const b = state.book;
   if (!b) { msg('<b>اختر كتاباً أولاً.</b>'); showTab('ex'); return; }
   const spec = curSpec();
-  if (spec.scope === 'subjects' && !spec.subjects.length) { msg('<b>لم تعلّم أي موضوع</b> في «فهرس الكتاب».'); return; }
-  if (!targetVols(b, spec).length) { msg('<b>لم تحدد أي جزء.</b>'); return; }
-  if (spec.scope === 'range' && !(spec.range.from >= 1 && spec.range.to >= spec.range.from)) { msg('<b>مدى الصفحات غير صحيح.</b>'); return; }
+  if (spec.scope === 'subjects' && !spec.subjects.length) { toast('<b>لم تعلّم أي موضوع</b> في «فهرس الكتاب».', 'err'); return; }
+  if (!targetVols(b, spec).length) { toast('<b>لم تحدد أي جزء.</b>', 'err'); return; }
+  if (spec.scope === 'range' && !(spec.range.from >= 1 && spec.range.to >= spec.range.from)) { toast('<b>مدى الصفحات غير صحيح.</b>', 'err'); return; }
   if (S.dest === 'folder') {
-    if (!state.dirHandle) { msg('<b>اختر مجلد الحفظ أولاً</b> أو اختر «مجلد التنزيلات».'); return; }
-    if (!(await ensurePerm(state.dirHandle))) { msg('<b>لم يُسمح بالكتابة في المجلد.</b>'); return; }
+    if (!state.dirHandle) { toast('<b>اختر مجلد الحفظ أولاً</b> أو اختر «مجلد التنزيلات».', 'err'); return; }
+    if (!(await ensurePerm(state.dirHandle))) { toast('<b>لم يُسمح بالكتابة في المجلد.</b>', 'err'); return; }
   }
+  const same = state.queue.find(j => (j.status === 'waiting' || j.status === 'running') && j.book.id === b.id && JSON.stringify(j.spec) === JSON.stringify(spec));
+  if (same && !(await ask(`هذا الكتاب بالاختيار نفسه ${same.status === 'running' ? 'قيد الاستخراج الآن' : 'موجود في قائمة الانتظار'}. إضافته مرة أخرى؟`, 'أضف مرة أخرى', false))) return;
   const o = JSON.parse(JSON.stringify(S));
   const job = {
     jid: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -970,7 +1175,15 @@ $('#start').onclick = async () => {
     status: 'waiting', done: 0, total: 0, failed: [], added: new Date().toISOString(),
   };
   state.queue.push(job); saveQueue(); renderQueue();
-  if (state.runner) { log(`أُضيف إلى قائمة الانتظار: ${b.title} (${job.desc})`); msg(`أُضيف <b>${esc(b.title)}</b> إلى قائمة الانتظار.`); }
+  const btn = $('#start');
+  if (state.runner) {
+    const n = state.queue.filter(j => j.status === 'waiting').length;
+    log(`أُضيف إلى قائمة الانتظار: ${b.title} (${job.desc})`);
+    toast(`✓ أُضيف إلى قائمة الانتظار: <b>${esc(b.title)}</b> (${esc(job.desc)}). ترتيبه ${n}.`, 'ok', { label: 'عرض القائمة', fn: () => showTab('q') });
+    btn.classList.add('added'); btn.textContent = '✓ أُضيف';
+    setTimeout(() => { btn.classList.remove('added'); updateControls(); }, 1300);
+    $('#qCount').classList.remove('pulse'); void $('#qCount').offsetWidth; $('#qCount').classList.add('pulse');
+  } else toast(`بدأ الاستخراج: <b>${esc(b.title)}</b> (${esc(job.desc)}).`, 'info');
   runQueue();
 };
 $('#pause').onclick = () => {
@@ -978,7 +1191,12 @@ $('#pause').onclick = () => {
   log(state.paused ? 'إيقاف مؤقت' : 'متابعة'); updateControls();
   if (state.paused && state.current) status(`<b>متوقف مؤقتاً</b>: ${esc(state.current.book.title)} — ${state.current.done} / ${state.current.total}`);
 };
-$('#stop').onclick = () => { if (state.current) { state.cancelJid = state.current.jid; state.paused = false; log('جارٍ إلغاء الكتاب الحالي…'); } };
+$('#stop').onclick = async () => {
+  const c = state.current; if (!c) return;
+  if (!(await ask(`إلغاء استخراج «${c.book.title}»؟\nما جُلب من صفحات يبقى محفوظاً، و«إعادة المحاولة» تكمل من حيث توقف.`, 'إلغاء الكتاب'))) return;
+  if (state.current !== c) return;
+  state.cancelJid = c.jid; state.paused = false; log('جارٍ إلغاء الكتاب الحالي…');
+};
 
 /* speed meter: recent pages only, so the estimate follows the real current speed */
 const meter = {
@@ -997,6 +1215,13 @@ function fmtTime(sec) {
   const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60);
   return h ? `${h} س ${m} د` : `${m} د`;
 }
+function friendlyError(e) {
+  const m = (e && (e.name + ' ' + e.message)) || String(e);
+  if (/NotFoundError|could not be found/i.test(m)) return 'لم يُعثر على مسار الحفظ: ربما نُقل المجلد أو حُذف، أو أن المسار أطول مما يسمح به ويندوز.';
+  if (/NotAllowedError|permission/i.test(m)) return 'لا يوجد إذن بالكتابة في المجلد.';
+  if (/Quota|space/i.test(m)) return 'لا توجد مساحة كافية للحفظ.';
+  return (e && e.message) || String(e);
+}
 
 async function runQueue() {
   if (state.runner) return;
@@ -1014,12 +1239,13 @@ async function runQueue() {
     if (!left && !state.stopAll && state.lastStatus === 'done') status('<b>انتهت قائمة الانتظار.</b>', 100);
     else if (state.lastStatus === 'cancelled') status('<b>أُلغي الاستخراج.</b> ما جُلب محفوظ، و«إعادة المحاولة» في قائمة الانتظار تكمل من حيث توقف.');
     else if (state.lastStatus === 'incomplete') status('<b>بقيت صفحات لم تُجلب.</b> افتح قائمة الانتظار لإعادة المحاولة أو الحفظ رغم النقص.');
+    else if (state.lastStatus === 'failed') status('<b>تعذّر إكمال الكتاب الأخير.</b> السبب مكتوب في قائمة الانتظار.');
   }
 }
 async function runJob(job) {
   const b = job.book, o = job.o;
   state.current = job; state.cancelJid = null; state.paused = false; meter.reset();
-  job.status = 'running'; job.error = ''; job.failed = [];
+  job.status = 'running'; job.error = ''; job.failed = []; job.eta = ''; job.fetchedNow = 0; job.emptyNow = 0;
   saveQueue(); renderQueue();
   const cancelled = () => state.cancelJid === job.jid || state.stopAll;
   try {
@@ -1041,15 +1267,17 @@ async function runJob(job) {
     const todo = [];
     for (const [k, vp] of need) {
       if (!cachedBy[vp[0]]) cachedBy[vp[0]] = await IDB.prefix('pages', `${b.id}|${vp[0]}|`);
-      if (!cachedBy[vp[0]].has(k)) todo.push(vp);
+      const rec = cachedBy[vp[0]].get(k);
+      if (!rec || rec.e) todo.push(vp);                 // pages saved empty earlier are fetched again
     }
     job.done = job.total - todo.length;
+    job.fromCache = job.done;
     log(`بدء: ${b.title} — ${job.desc} — ${job.total} صفحة${job.done ? `، منها ${job.done} محفوظة مسبقاً` : ''}.`);
     let lastSave = 0;
     const upd = (v, pg) => {
       const r = meter.rate();
-      const eta = r ? fmtTime((job.total - job.done) / r) : 'يُحسب بعد بضع صفحات';
-      status(`<b>${esc(b.title)}</b>: ${job.done} / ${job.total} — الجزء ${esc(v)} ص ${pg} — المتبقي ${eta}`, job.done / job.total * 100);
+      job.eta = r ? fmtTime((job.total - job.done) / r) : 'يُحسب بعد بضع صفحات';
+      status(`<b>${esc(b.title)}</b>: ${job.done} / ${job.total} — الجزء ${esc(v)} ص ${pg} — المتبقي ${job.eta}`, job.done / job.total * 100);
       if (Date.now() - lastSave > 3000) { lastSave = Date.now(); renderQueue(); }
     };
     upd('', '');
@@ -1061,20 +1289,40 @@ async function runJob(job) {
         const [v, pg] = jb;
         try {
           const html = await getHTML(bookPath(b.id, v, pg), o.retries);
-          const info = html && parsePage(html);
-          await IDB.set('pages', pageKey(b.id, v, pg), info ? { b: info.body, f: info.foot } : { b: '', f: '', e: 1 });
-          if (!info) log(`الجزء ${v} ص ${pg}: صفحة غير موجودة (حُفظت فارغة)`);
-          job.done++; meter.tick(); upd(v, pg);
+          if (html == null) {                            // the site says this page does not exist
+            await IDB.set('pages', pageKey(b.id, v, pg), { b: '', f: '', e: 1 });
+            job.emptyNow++; log(`الجزء ${v} ص ${pg}: الصفحة غير موجودة في الموقع`);
+          } else {
+            const info = parsePage(html);
+            if (!info) throw new Error('وصلت صفحة لا تحوي نص الكتاب (ربما انشغال الموقع)، ستُعاد لاحقاً');
+            await IDB.set('pages', pageKey(b.id, v, pg), { b: info.body, f: info.foot });
+          }
+          job.done++; job.fetchedNow++; meter.tick(); upd(v, pg);
         } catch (e) { job.failed.push(jb); log(`✗ الجزء ${v} ص ${pg}: ${e.message}`, 'e'); }
         if (o.delayMs) await sleep(o.delayMs);
       }
     };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(8, o.workers)) }, worker));
-    if (cancelled()) { job.status = 'cancelled'; log(`أُلغي: ${b.title}. ما جُلب محفوظ.`); return; }
-    if (job.failed.length) { job.status = 'incomplete'; log(`${b.title}: فشلت ${job.failed.length} صفحة. أعد المحاولة من قائمة الانتظار.`, 'e'); return; }
+    if (cancelled()) {
+      if (state.preempt === job.jid) {                  // «ابدأه الآن» on another book: come back right after it
+        state.preempt = null; job.status = 'waiting'; job.eta = '';
+        const q = state.queue; q.splice(q.indexOf(job), 1);
+        const first = q.findIndex(x => x.status === 'waiting'); q.splice(first < 0 ? q.length : first + 1, 0, job);
+        log(`أُوقف مؤقتاً لصالح كتاب آخر: ${b.title}. سيكمل بعده من حيث توقف.`);
+      } else { job.status = 'cancelled'; job.ended = new Date().toISOString(); log(`أُلغي: ${b.title}. ما جُلب محفوظ.`); }
+      return;
+    }
+    if (job.failed.length) {
+      job.status = 'incomplete'; job.ended = new Date().toISOString();
+      log(`${b.title}: فشلت ${job.failed.length} صفحة. أعد المحاولة من قائمة الانتظار.`, 'e');
+      toast(`<b>${esc(b.title)}</b>: بقيت ${pagesTxt(job.failed.length)} لم تُجلب. أعد المحاولة من قائمة الانتظار أو احفظ رغم النقص.`, 'err', { label: 'قائمة الانتظار', fn: () => showTab('q') });
+      return;
+    }
     await finishJob(job, false);
   } catch (e) {
-    job.status = 'failed'; job.error = e.message; log(`✗ ${b.title}: ${e.message}`, 'e');
+    job.status = 'failed'; job.error = friendlyError(e); job.ended = new Date().toISOString();
+    log(`✗ ${b.title}: ${job.error}`, 'e');
+    toast(`تعذّر إكمال <b>${esc(b.title)}</b>: ${esc(job.error)}`, 'err', { label: 'قائمة الانتظار', fn: () => showTab('q') });
   } finally { state.lastStatus = job.status; saveQueue(); renderQueue(); if (state.book && state.book.id === b.id) updateCacheInfo(); }
 }
 
@@ -1082,91 +1330,120 @@ async function buildVolumeText(bookId, p, o, footTitle) {
   const recs = await IDB.prefix('pages', `${bookId}|${p.vol}|`);
   const sep = o.blankLine ? '\n\n' : '\n';
   const out = [], foots = [];
+  let empty = 0;
   for (let pg = p.from; pg <= p.to; pg++) {
     const rec = recs.get(pageKey(bookId, p.vol, pg));
+    if (!rec || rec.e || (!rec.b && !rec.f)) empty++;
     out.push(formatPage(p.vol, pg, rec, o));
     if (o.footMode === 'volume' && rec && rec.f) foots.push(`(ص ${pg})\n` + procFoot(rec.f, o));
   }
-  let txt = out.join(sep);
-  if (foots.length) txt += `${sep}===== ${footTitle || 'هوامش الجزء ' + p.vol} =====\n` + foots.join(sep);
-  return txt;
+  let text = out.join(sep);
+  if (foots.length) text += `${sep}===== ${footTitle || 'هوامش الجزء ' + p.vol} =====\n` + foots.join(sep);
+  return { text, empty };
 }
 const headerText = (b, o, desc) => o.header ? `${b.title}\nالمؤلف: ${b.author}\n${desc}\nالمصدر: ${location.origin}/${b.id}/1/1\nتاريخ الاستخراج: ${today()}\n\n` : '';
 function finalize(txt, o) {
   if (o.eol === 'crlf') txt = txt.replace(/\r?\n/g, '\r\n');
   return (o.bom ? '\uFEFF' : '') + txt + (o.eol === 'crlf' ? '\r\n' : '\n');
 }
+async function writeInDir(dir, name, blob) {
+  const fh = await dir.getFileHandle(name, { create: true });
+  const w = await fh.createWritable(); await w.write(blob); await w.close();
+}
+function anchorDl(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 async function finishJob(job, partial) {
   const b = job.book, o = job.o, P = job.plan;
   status(`<b>${esc(b.title)}</b>: جارٍ تجميع النص وحفظه…`, 100);
-  const descOf = p => (job.spec.scope === 'range' ? (job.spec.range.label ? `الموضوع: ${job.spec.range.label}\n` : '') + `الجزء ${p.vol}، الصفحات ${p.from}-${p.to}` : `الجزء ${p.vol}`);
-  const files = [];
+  // Windows refuses paths longer than about 260 characters, so names are kept short:
+  // the sub-folder carries the book's title, file names are capped, and a very short name is the fallback.
+  const base = capName(job.name, 100);
   const rng = p => `الجزء ${p.vol}، الصفحات ${p.from}-${p.to}`;
+  const descOf = p => (job.spec.scope === 'range' ? (job.spec.range.label ? `الموضوع: ${job.spec.range.label}\n` : '') + rng(p) : `الجزء ${p.vol}`);
+  const files = [];               // [name, text, shortName]
+  let empty = 0;
+  const bvt = async (p, ft) => { const r = await buildVolumeText(b.id, p, o, ft); empty += r.empty; return r.text; };
   if (job.spec.scope === 'subjects') {
     const sep2 = o.blankLine ? '\n\n\n' : '\n\n';
     if (o.subjSplit === 'perSubject') {
       for (let k = 0; k < P.length; k++) {
         const p = P[k];
-        files.push([subjFileName(job.name, p, k, P.length), finalize(headerText(b, o, `الموضوع: ${p.label}\n${rng(p)}`) + await buildVolumeText(b.id, p, o, 'هوامش الموضوع'), o)]);
+        files.push([subjFileName(capName(base, 60), p, k, P.length), finalize(headerText(b, o, `الموضوع: ${p.label}\n${rng(p)}`) + await bvt(p, 'هوامش الموضوع'), o), `${b.id} - ${String(k + 1).padStart(2, '0')}.txt`]);
       }
     } else {
       const parts = [];
-      for (const p of P) parts.push(`########## ${p.label} ##########\n(${rng(p)})\n\n` + await buildVolumeText(b.id, p, o, 'هوامش الموضوع'));
+      for (const p of P) parts.push(`########## ${p.label} ##########\n(${rng(p)})\n\n` + await bvt(p, 'هوامش الموضوع'));
       const desc = P.length === 1 ? `الموضوع: ${P[0].label}\n${rng(P[0])}` : `المواضيع (${P.length}):\n` + P.map((p, k) => `${k + 1}. ${p.label} (${rng(p)})`).join('\n');
-      files.push([job.name + '.txt', finalize(headerText(b, o, desc) + parts.join(sep2), o)]);
+      files.push([base + '.txt', finalize(headerText(b, o, desc) + parts.join(sep2), o), `${b.id} - مواضيع.txt`]);
     }
   } else if (o.split === 'perVol' && P.length > 1) {
-    for (const p of P) files.push([safeName(job.name + fill(o.volSuffix, { vol: p.vol })) + '.txt', finalize(headerText(b, o, descOf(p)) + await buildVolumeText(b.id, p, o), o)]);
+    for (const p of P) files.push([capName(capName(base, 90) + fill(o.volSuffix, { vol: p.vol }), 110) + '.txt', finalize(headerText(b, o, descOf(p)) + await bvt(p), o), `${b.id} - ج${p.vol}.txt`]);
   } else {
     const parts = [];
-    for (const p of P) parts.push(await buildVolumeText(b.id, p, o));
+    for (const p of P) parts.push(await bvt(p));
     const desc = P.length === 1 ? descOf(P[0]) : `الأجزاء: ${P.map(p => p.vol).join('، ')}`;
-    files.push([job.name + '.txt', finalize(headerText(b, o, desc) + parts.join(o.blankLine ? '\n\n' : '\n'), o)]);
+    files.push([base + '.txt', finalize(headerText(b, o, desc) + parts.join(o.blankLine ? '\n\n' : '\n'), o), `${b.id} - ${P.length === 1 ? 'ج' + P[0].vol : 'نص'}.txt`]);
   }
+  const subName = o.subfolder ? capName(b.title, 60) : null;
   let dest = job.dest, dir = null, sub = null;
   if (dest === 'folder') {
     let ok = false;
     try { ok = job.dirHandle && (await job.dirHandle.queryPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) {}
     if (!ok) { log('لا يوجد إذن بالكتابة في المجلد الآن، فسيُحفظ في مجلد التنزيلات بدلاً منه.', 'e'); dest = 'download'; }
-    else { dir = job.dirHandle; if (o.subfolder) { sub = job.name; dir = await dir.getDirectoryHandle(sub, { create: true }); } }
-  }
-  if (dest === 'download' && EXT && o.subfolder) sub = job.name;
-  const dls = [];
-  const anchorDl = (blob, name) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  };
-  for (const [name, text] of files) {
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    if (dest === 'download' && EXT) {
-      const url = URL.createObjectURL(blob);
-      const r = await extMsg({ type: 'download', url, filename: (sub ? sub + '/' : '') + name });
-      setTimeout(() => URL.revokeObjectURL(url), 120000);
-      if (r.ok) { dls.push({ id: r.id, path: r.path || '' }); log(`✓ نُزّل: ${r.path || name}`, 's'); }
-      else { log(`تعذّر التنزيل عبر Chrome (${r.error})، فنُزّل بالطريقة العادية.`, 'e'); anchorDl(blob, name); dls.push(null); await sleep(700); }
-    } else if (dest === 'folder') {
-      const fh = await dir.getFileHandle(name, { create: true });
-      const w = await fh.createWritable(); await w.write(blob); await w.close();
-      log(`✓ حُفظ: ${job.dirHandle.name}/${sub ? sub + '/' : ''}${name}`, 's');
-    } else {
-      anchorDl(blob, name);
-      log(`✓ نُزّل: ${name}`, 's');
-      await sleep(700);
+    else {
+      dir = job.dirHandle;
+      if (subName) {
+        try { dir = await dir.getDirectoryHandle(subName, { create: true }); sub = subName; }
+        catch (e) { log('تعذّر إنشاء المجلد الفرعي (' + friendlyError(e) + ')، فسيُحفظ في المجلد نفسه.', 'e'); dir = job.dirHandle; }
+      }
     }
+  }
+  if (dest === 'download' && EXT && subName) sub = subName;
+  const saved = [], where = [], dls = [];
+  for (const [name0, text, shortName] of files) {
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    let name = name0, place = dest, dl = null;
+    if (place === 'folder') {
+      try { await writeInDir(dir, name, blob); }
+      catch (e1) {
+        try { await writeInDir(dir, shortName, blob); name = shortName; log(`تعذّر الحفظ بالاسم الطويل، فحُفظ باسم أقصر: ${shortName}`, 'e'); }
+        catch (e2) { log('تعذّر الحفظ في المجلد المختار: ' + friendlyError(e2) + ' فسيُحفظ في التنزيلات.', 'e'); place = 'download'; }
+      }
+      if (place === 'folder') log(`✓ حُفظ: ${job.dirHandle.name}/${sub ? sub + '/' : ''}${name}`, 's');
+    }
+    if (place === 'download' && EXT) {
+      const url = URL.createObjectURL(blob);
+      let r = await extMsg({ type: 'download', url, filename: (sub ? sub + '/' : '') + name });
+      if (!r.ok) { name = shortName; r = await extMsg({ type: 'download', url, filename: (sub ? sub + '/' : '') + name }); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+      if (r.ok) { dl = { id: r.id, path: r.path || '' }; log(`✓ نُزّل: ${r.path || name}`, 's'); }
+      else { log(`تعذّر التنزيل عبر Chrome (${r.error})، فنُزّل بالطريقة العادية.`, 'e'); anchorDl(blob, name); await sleep(700); }
+    } else if (place === 'download') { anchorDl(blob, name); log(`✓ نُزّل: ${name}`, 's'); await sleep(700); }
+    saved.push(name); where.push(place); dls.push(dl);
   }
   const entry = {
     hid: 'h' + Date.now().toString(36), bookId: b.id, title: b.title, author: b.author,
     date: today(), time: new Date().toLocaleTimeString('en-GB').slice(0, 5),
     desc: job.desc + (partial ? ` (ناقص ${job.failed.length} صفحة)` : ''),
-    files: files.map(f => f[0]), dl: dls.length ? dls : null, dest, sub, dirHandle: dest === 'folder' ? job.dirHandle : null, dirName: dest === 'folder' ? job.dirHandle.name : '',
-    pages: job.total, chars: files.reduce((a, f) => a + f[1].length, 0),
+    files: saved, where, dl: dls.some(Boolean) ? dls : null, dest: where.includes('folder') ? 'folder' : 'download', sub,
+    dirHandle: where.includes('folder') ? job.dirHandle : null, dirName: where.includes('folder') ? job.dirHandle.name : '',
+    pages: job.total, chars: files.reduce((a, f) => a + f[1].length, 0), empty,
   };
   state.history.unshift(entry); await IDB.set('kv', 'history', state.history);
-  job.status = 'done'; job.hid = entry.hid;
+  job.status = 'done'; job.hid = entry.hid; job.ended = new Date().toISOString(); job.eta = '';
   renderHistory(); if (state.book && state.book.id === b.id) renderBook();
   if ($('#results').childNodes.length) renderResults(true);
-  status(`<b>تم: ${esc(b.title)}</b>. ${files.length === 1 ? 'ملف واحد' : files.length + ' ملفات'} (${(entry.chars / 1048576).toFixed(1)} مليون حرف).`, 100);
+  const fetched = job.fetchedNow || 0, cached = job.fromCache || 0;
+  const stats = fetched === 0 ? 'كل الصفحات كانت محفوظة مسبقاً، فلم يُجلب شيء من الموقع.' : `جُلب من الموقع ${pagesTxt(fetched)}${cached ? `، ومن المحفوظ ${pagesTxt(cached)}` : ''}.`;
+  const emptyTxt = empty ? ` تنبيه: في الملف ${pagesTxt(empty)} بلا نص.` : '';
+  log(`✓ تم: ${b.title} — ${stats}${emptyTxt}`, 's');
+  status(`<b>تم: ${esc(b.title)}</b>. ${files.length === 1 ? 'ملف واحد' : files.length + ' ملفات'}.`, 100);
+  $('#barFill').parentNode.classList.remove('flash'); void $('#barFill').offsetWidth; $('#barFill').parentNode.classList.add('flash');
+  const act = EXT && dls[0] ? { label: 'إظهار في المجلد', fn: () => extMsg({ type: 'show', id: dls[0].id }) } : { label: 'عرض في السجل', fn: () => showHist(entry.hid) };
+  toast(`✓ تم: <b>${esc(b.title)}</b> — ${esc(job.desc)}. ${files.length === 1 ? esc(fnd(saved[0])) : files.length + ' ملفات'}<br>${stats}${emptyTxt}`, empty ? 'warn' : 'ok', act, 14000);
 }
 
 /* ───────── history ───────── */
@@ -1174,10 +1451,10 @@ function renderHistory() {
   const H = state.history;
   $('#histList').innerHTML = H.length ? H.map(h => `<div class="hist" id="hist-${esc(h.hid)}">
     <div class="t">${esc(h.title)}</div>
-    <div class="m">${esc(h.author)}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${h.pages} صفحة.</div>
+    <div class="m">${esc(h.author)}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${h.pages} صفحة.${h.empty ? ` <span class="lbl">${pagesTxt(h.empty)} بلا نص.</span>` : ''}</div>
     <div class="m">حُفظ في: ${h.dest === 'folder' ? `المجلد «${esc(h.dirName)}»${h.sub ? ' / ' + esc(h.sub) : ''}` : 'مجلد التنزيلات' + (h.sub ? ' / ' + esc(h.sub) : '')}</div>
     ${h.files.map((f, i) => `<div class="f"><code>${esc(fnd(h.dl && h.dl[i] && h.dl[i].path ? h.dl[i].path : f))}</code>
-      ${h.dest === 'folder' ? `<button class="btn small" data-ha="open" data-h="${esc(h.hid)}" data-i="${i}">فتح الملف</button>` : ''}
+      ${((h.where && h.where[i]) || h.dest) === 'folder' ? `<button class="btn small" data-ha="open" data-h="${esc(h.hid)}" data-i="${i}">فتح الملف</button>` : ''}
       ${EXT && h.dl && h.dl[i] ? `<button class="btn small" data-ha="show" data-h="${esc(h.hid)}" data-i="${i}">إظهار في المجلد</button>` : ''}
       <button class="btn small" data-ha="copy" data-h="${esc(h.hid)}" data-i="${i}">نسخ الاسم</button><span class="hint" id="st-${esc(h.hid)}-${i}"></span></div>`).join('')}
     <div class="row" style="margin-top:6px"><button class="btn small" data-ha="again" data-h="${esc(h.hid)}">استخراج مرة أخرى</button><button class="btn small warn" data-ha="del" data-h="${esc(h.hid)}">حذف من السجل</button></div>
@@ -1211,6 +1488,7 @@ $('#histList').addEventListener('click', async e => {
   } else if (b.dataset.ha === 'again') {
     $('#ref').value = h.bookId; showTab('ex'); loadBook(String(h.bookId));
   } else if (b.dataset.ha === 'del') {
+    if (!(await ask(`حذف «${h.title}» (${h.desc}) من سجل الكتب المستخرجة؟\nلا يُحذف الملف نفسه، لكن لن يظهر أنه استُخرج.`, 'حذف من السجل'))) return;
     state.history = state.history.filter(x => x !== h); await IDB.set('kv', 'history', state.history);
     renderHistory(); if (state.book) renderBook(); if ($('#results').childNodes.length) renderResults(true);
   }
@@ -1400,13 +1678,13 @@ $('#impJson').onchange = async e => {
   e.target.value = '';
 };
 $('#clearCat').onclick = async () => {
-  if (!confirm('حذف الكتب التي أضافتها التحديثات والرجوع إلى الفهرس المدمج؟')) return;
+  if (!(await ask('حذف الكتب التي أضافتها التحديثات والرجوع إلى الفهرس المدمج؟ لا يمكن التراجع.', 'حذف الإضافات'))) return;
   CAT.added = {}; CAT.updated = null; await saveAdded();
   CAT.books = {}; await loadBuiltin(); renderResults(true);
 };
 
 /* ───────── init ───────── */
-bindSettings(); refreshUI(); restoreDir(); renderQueue();
+bindSettings(); applyFolds(); refreshUI(); restoreDir().then(updateSums); renderQueue();
 (async () => {
   try {
     state.history = (await IDB.get('kv', 'history')) || [];
