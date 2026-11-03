@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect x="2" y="2" width="124" height="124" rx="26" fill="#2c3e4e" stroke="#1a2531" stroke-width="4"/>
+  <!-- book block (after the library favicon) -->
+  <rect x="18" y="20" width="84" height="80" rx="5" fill="#5dc1d0" stroke="#017d90" stroke-width="5"/>
+  <rect x="27" y="30" width="29" height="46" fill="#eef3f6"/>
+  <rect x="64" y="30" width="29" height="46" fill="#eef3f6"/>
+  <g fill="#557a80">
+    <rect x="31" y="36" width="21" height="5"/><rect x="31" y="46" width="21" height="5"/><rect x="31" y="56" width="21" height="5"/><rect x="31" y="66" width="21" height="5"/>
+    <rect x="68" y="36" width="21" height="5"/><rect x="68" y="46" width="21" height="5"/><rect x="68" y="56" width="21" height="5"/><rect x="68" y="66" width="21" height="5"/>
+    <path d="M27 82h29v9H27zM64 82h29v9H64z"/>
+  </g>
+  <!-- download badge -->
+  <circle cx="96" cy="96" r="27" fill="#ff6c13" stroke="#2c3e4e" stroke-width="6"/>
+  <path d="M96 79v24M86 94l10 10 10-10" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M84 111h24" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+</svg>
