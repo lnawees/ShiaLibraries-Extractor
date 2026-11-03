@@ -1,38 +1,57 @@
-'use strict';
+// مستخرج النصوص (مكتبة الفقاهة) — background service worker
+const LIB = /^https:\/\/(ar\.)?lib\.eshia\.ir\//; /*TEST_HOSTS*/
 
-const VALID_HOST_RE = /(^|\.)eshia\.ir$|^(localhost|127\.0\.0\.1)$/;
-
-function isSupportedUrl(urlStr) {
-  if (!urlStr) return false;
-  try {
-    const url = new URL(urlStr);
-    return (url.protocol === 'http:' || url.protocol === 'https:') && VALID_HOST_RE.test(url.hostname);
-  } catch {
-    return false;
+// Toolbar button (or Alt+Shift+F): open/close the panel on a library page,
+// or open the library if the current tab is somewhere else.
+async function openTool(tab) {
+  if (!tab || !tab.url || !LIB.test(tab.url)) {
+    await chrome.tabs.create({ url: 'https://ar.lib.eshia.ir/' });
+    return;
   }
+  // The tool keeps its state between clicks: running it again toggles the panel.
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['tool.js'] });
 }
+chrome.action.onClicked.addListener(openTool);
 
-chrome.action.onClicked.addListener(async (tab) => {
-  if (tab && tab.id && isSupportedUrl(tab.url)) {
-    try {
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        files: ['content.js']
-      });
-    } catch (err) {
-      console.error('Failed to execute content.js:', err);
-    }
-  } else {
-    const newTab = await chrome.tabs.create({ url: 'https://ar.lib.eshia.ir/' });
-    const listener = (tabId, changeInfo) => {
-      if (tabId === newTab.id && changeInfo.status === 'complete') {
-        chrome.tabs.onUpdated.removeListener(listener);
-        chrome.scripting.executeScript({
-          target: { tabId: newTab.id },
-          files: ['content.js']
-        }).catch(() => {});
-      }
+// Saving through Chrome's own downloads, so the log can later show the file in its folder.
+function waitDone(id) {
+  return new Promise(resolve => {
+    const check = async () => {
+      const [it] = await chrome.downloads.search({ id });
+      if (it && it.state !== 'in_progress') { chrome.downloads.onChanged.removeListener(onChange); resolve(it); }
     };
-    chrome.tabs.onUpdated.addListener(listener);
+    const onChange = d => { if (d.id === id && d.state) check(); };
+    chrome.downloads.onChanged.addListener(onChange);
+    check();
+  });
+}
+async function doDownload(m) {
+  const id = await chrome.downloads.download({ url: m.url, filename: m.filename, saveAs: false, conflictAction: 'uniquify' });
+  const it = await waitDone(id);
+  if (it.state !== 'complete') return { ok: false, error: it.error || it.state };
+  return { ok: true, id, path: it.filename };
+}
+async function doShow(id) {
+  // Chrome rechecks whether the file still exists when search() is called and reports
+  // the result through onChanged, so give that check a moment before deciding.
+  let [it] = await chrome.downloads.search({ id });
+  if (!it) return { ok: false, reason: 'unknown' };
+  if (it.exists) {
+    await new Promise(done => {
+      const l = d => { if (d.id === id && d.exists) { chrome.downloads.onChanged.removeListener(l); done(); } };
+      chrome.downloads.onChanged.addListener(l);
+      setTimeout(() => { chrome.downloads.onChanged.removeListener(l); done(); }, 900);
+    });
+    [it] = await chrome.downloads.search({ id });
+    if (!it) return { ok: false, reason: 'unknown' };
   }
+  if (!it.exists) return { ok: false, reason: 'missing' };
+  chrome.downloads.show(id);
+  return { ok: true };
+}
+chrome.runtime.onMessage.addListener((m, sender, send) => {
+  const fail = e => send({ ok: false, error: String((e && e.message) || e) });
+  if (m && m.type === 'download') { doDownload(m).then(send, fail); return true; }
+  if (m && m.type === 'show') { doShow(m.id).then(send, fail); return true; }
+  return false;
 });

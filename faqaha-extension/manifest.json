@@ -1,34 +1,18 @@
 {
   "manifest_version": 3,
   "name": "مستخرج النصوص (مكتبة الفقاهة)",
-  "short_name": "مستخرج الفقاهة",
-  "description": "أداة استخراج النصوص والبحث وتحميل الكتب من مكتبة الفقاهة (ar.lib.eshia.ir)",
-  "version": "2.0.0",
-  "permissions": [
-    "activeTab",
-    "scripting"
-  ],
-  "host_permissions": [
-    "*://*.eshia.ir/*",
-    "http://localhost/*",
-    "http://127.0.0.1/*"
-  ],
+  "short_name": "مستخرج النصوص",
+  "version": "3.0.0",
+  "description": "استخراج نصوص كتب مكتبة مدرسة الفقاهة إلى ملفات نصية: الكتاب كاملاً، أو أجزاء، أو صفحات، أو مواضيع من فهرس الكتاب.",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": {
     "default_title": "مستخرج النصوص (مكتبة الفقاهة)",
-    "default_icon": {
-      "16": "icons/icon-16.png",
-      "32": "icons/icon-32.png",
-      "48": "icons/icon-48.png",
-      "128": "icons/icon-128.png"
-    }
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
   },
-  "icons": {
-    "16": "icons/icon-16.png",
-    "32": "icons/icon-32.png",
-    "48": "icons/icon-48.png",
-    "128": "icons/icon-128.png"
-  },
-  "background": {
-    "service_worker": "background.js"
+  "background": { "service_worker": "background.js" },
+  "permissions": ["scripting", "downloads"],
+  "host_permissions": ["https://ar.lib.eshia.ir/*", "https://lib.eshia.ir/*"],
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+F" }, "description": "فتح الأداة أو إغلاقها" }
   }
 }
