@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "مستخرج النصوص (مكتبة الفقاهة)",
   "short_name": "مستخرج النصوص",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "استخراج نصوص كتب مكتبة مدرسة الفقاهة إلى ملفات نصية: الكتاب كاملاً، أو أجزاء، أو صفحات، أو مواضيع من فهرس الكتاب.",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": {
