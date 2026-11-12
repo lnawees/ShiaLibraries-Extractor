@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+:root{--slate:#2c3e4e;--deep:#1a2531;--steelL:#b0c2d0;--mist:#d3dce4;--teal:#45c3c4;--tealD:#017d90;--ink:#1f2b36;--muted:#5a6b7a}
+*{box-sizing:border-box}
+body{margin:0;width:340px;font:14px/1.5 "Segoe UI",Tahoma,Arial,sans-serif;color:var(--ink);background:#f4f7f9}
+header{display:flex;align-items:center;gap:10px;background:var(--slate);color:#fff;padding:10px 12px}
+header img{width:32px;height:32px}
+header b{display:block;font-size:15px}
+header small{color:var(--steelL);font-size:12px}
+.strip{height:4px;background:var(--teal)}
+main{padding:10px 12px 12px}
+#busy{color:var(--muted);padding:8px 0}
+h2{font-size:13px;color:var(--muted);margin:2px 0 8px;font-weight:600}
+.site{background:#fff;border:1px solid var(--mist);border-radius:3px;padding:9px 10px;margin-bottom:8px}
+.site .n{font-weight:700;font-size:14.5px}
+.site .u{direction:ltr;text-align:right;color:var(--tealD);font-size:12px}
+.site .d{color:var(--muted);font-size:12.5px;margin:3px 0 7px}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+button{font:600 12.5px "Segoe UI",Tahoma,Arial,sans-serif;border:1px solid var(--tealD);background:var(--teal);color:var(--deep);border-radius:2px;padding:4px 10px;cursor:pointer}
+button.alt{background:#fff;border-color:#9fb3c3;color:var(--ink)}
+button:hover{filter:brightness(1.06)}
+.hint{color:var(--muted);font-size:12px;margin-top:6px}
+kbd{font:11px Consolas,monospace;background:#fff;border:1px solid var(--mist);border-radius:2px;padding:0 4px}
+</style>
+</head>
+<body>
+<header><img src="icons/icon-32.png" alt=""><div><b>مستخرج النصوص</b><small id="ver"></small></div></header>
+<div class="strip"></div>
+<main>
+ <div id="busy">جارٍ فتح الأداة…</div>
+ <div id="list" hidden>
+  <h2>المواقع التي تعمل عليها الإضافة</h2>
+  <div class="site">
+   <div class="n">مكتبة مدرسة الفقاهة</div>
+   <div class="u">ar.lib.eshia.ir</div>
+   <div class="d">الكتب كاملة، أو أجزاء منها، أو صفحات، أو مواضيع من فهرس الكتاب، وتنزيل المكتبة كلها.</div>
+   <div class="row"><button data-open="https://ar.lib.eshia.ir/">افتح المكتبة</button></div>
+  </div>
+  <div class="site">
+   <div class="n">موقع السيد السيستاني</div>
+   <div class="u">www.sistani.org</div>
+   <div class="d">الكتب الفتوائية بلغات الموقع السبع، والاستفتاءات مصنّفة على أبواب منهاج الصالحين.</div>
+   <div class="row"><button data-open="https://www.sistani.org/arabic/book/fatwa/">الكتب الفتوائية</button><button class="alt" data-open="https://www.sistani.org/arabic/qa/">الاستفتاءات</button></div>
+  </div>
+  <div class="hint">افتح أي صفحة من هذه المواقع، ثم اضغط أيقونة الإضافة أو <kbd>Alt+Shift+F</kbd> لفتح الأداة. <kbd>Alt+Shift+S</kbd> يفتح موقع السيد السيستاني مباشرة.</div>
+ </div>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

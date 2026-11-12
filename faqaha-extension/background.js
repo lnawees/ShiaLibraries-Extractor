@@ -1,4 +1,5 @@
-// مستخرج النصوص (الفقاهة + السيستاني) — background service worker
+// مستخرج النصوص (الفقاهة + موقع السيد السيستاني) — background service worker
+// The toolbar button opens popup.html, which opens the tool on a supported site or lists the sites.
 const LIB = /^https:\/\/(ar\.)?lib\.eshia\.ir\//; /*TEST_HOSTS*/
 
 const SIS = /^https:\/\/(www\.)?sistani\.(org|com)\//;
