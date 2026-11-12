@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '3.5.0'; } })();
+const VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '3.5.1'; } })();
 const APP = 'مستخرج النصوص (مكتبة الفقاهة)';
 
 /* ───────── single instance / upgrade over an older version ───────── */
@@ -360,7 +360,7 @@ header .brand small{display:block;font:12px "Segoe UI",Tahoma,sans-serif;color:v
 .icon:hover{border-color:var(--teal);color:var(--teal)}
 .strip{height:7px;background:var(--steel2) repeating-linear-gradient(90deg,transparent 0 10px,rgba(255,255,255,.18) 10px 12px,transparent 12px 18px)}
 nav{display:flex;background:var(--slate);padding:0 6px;border-bottom:1px solid #3c5062}
-nav .sp{flex:1}nav button[data-tab=q]{width:128px}nav button[data-tab=log]{width:62px}nav button{flex:none;position:relative;background:none;border:0;color:var(--steelL);padding:9px 12px 12px;font:600 13.5px inherit;font-family:inherit;cursor:pointer}
+nav button{flex:1;position:relative;background:none;border:0;color:var(--steelL);padding:9px 4px 12px;font:600 13.5px inherit;font-family:inherit;cursor:pointer}
 nav button:hover{color:#fff}
 nav button[aria-selected=true]{color:var(--teal)}
 nav button[aria-selected=true]::after{content:"";position:absolute;bottom:2px;left:50%;margin-left:-5px;border:5px solid transparent;border-top-color:var(--teal)}
@@ -519,7 +519,6 @@ root.innerHTML = `<style>${CSS}</style>
  <nav role="tablist">
   <button role="tab" data-tab="ex" aria-selected="true">الاستخراج</button>
   <button role="tab" data-tab="cat" aria-selected="false">فهرس المكتبة</button>
-  <span class="sp"></span>
   <button role="tab" data-tab="q" aria-selected="false">قائمة الانتظار<span class="count" id="qCount"></span></button>
   <button role="tab" data-tab="log" aria-selected="false">السجل</button>
  </nav>
