@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '3.5.1'; } })();
+const VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '3.5.2'; } })();
 const APP = 'مستخرج النصوص (موقع السيد السيستاني)';
 
 /* ───────── single instance / upgrade over an older version ───────── */
@@ -764,7 +764,7 @@ root.innerHTML = `<style>${CSS}</style>
      <label><input type="checkbox" data-k="qaDedupe"> السؤال المكرّر في موضوعين يُكتب مرة ويُحال إليه</label>
      <label><input type="checkbox" data-k="qaJsonl"> ملف بيانات JSONL أيضاً (للبحث والفهرسة)</label>
     </div>
-    <p class="hint">يُستعمل «تنسيق النص» و«مكان الحفظ» من تبويب الاستخراج. الملفات تُحفظ في مجلد «الاستفتاءات (اللغة)». ما جُلب يبقى محفوظاً، ولا يُعاد جلب موضوع إلا إذا تغيّر عدد أسئلته في الفهرس.</p>
+    <p class="hint">يُستعمل «تنسيق النص» و«مكان الحفظ» من تبويب الاستخراج. الملفات تُحفظ في مجلد «الاستفتاءات (اللغة)». «استخرج المحدّد» يستعمل ما جُلب سابقاً ولا يعيد جلب موضوع إلا إذا تغيّر عدد أسئلته في الفهرس؛ أما «استخراج كل الاستفتاءات» فيجلب كل موضوع من الموقع من جديد.</p>
     <div class="row" style="margin-top:6px"><button class="btn primary" id="qaStart">استخرج المحدّد</button><button class="btn small" id="qaRefresh">تحديث الفهرس من الموقع</button></div>
    </div></section>
   </div>
@@ -2107,12 +2107,12 @@ $('#qaStartAll').onclick = async () => {
   const I = QA.idx[QA.lang];
   if (!I) { toast('انتظر حتى تُقرأ مواضيع الاستفتاءات.', 'info'); return; }
   const split = { perCat: 'ملف لكل باب', perTopic: 'مجلد لكل باب وملف لكل موضوع', single: 'ملف واحد' }[S.qaSplit];
-  if (!(await ask(`استخراج كل الاستفتاءات: ${qTxt(I.total)} في ${subjTxt(I.topics.length)} (${split}).\nما جُلب سابقاً لا يُعاد جلبه.`, 'ابدأ', false))) return;
+  if (!(await ask(`استخراج كل الاستفتاءات: ${qTxt(I.total)} في ${subjTxt(I.topics.length)} (${split}).\nكل موضوع يُجلب من الموقع من جديد، ومنه ما جُلب سابقاً.`, 'ابدأ', false))) return;
   I.topics.forEach(t => QA.sel.add(t.id)); $('#qaQ').value = ''; renderQa(true);
-  qaStart(true);
+  qaStart(true, true);
 };
 $('#qaStart').onclick = () => qaStart(false);
-async function qaStart(confirmed) {
+async function qaStart(confirmed, fresh) {
   const lang = QA.lang, I = QA.idx[lang];
   if (!I || !QA.sel.size) { toast('<b>حدّد مواضيع أولاً</b> من الشجرة.', 'err'); return; }
   if (!(await destReady())) return;
@@ -2125,7 +2125,7 @@ async function qaStart(confirmed) {
   const title = `${QA_TITLE[lang]} (${LANG_NAME[lang]})`;
   addJobs([{
     jid: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: 'qa', unit: 'موضوعاً',
-    book: { lang, id: 'qa', title, pdf: '', secs: null }, qa: { plan, counts }, series: null,
+    book: { lang, id: 'qa', title, pdf: '', secs: null }, qa: { plan, counts, fresh: fresh ? Date.now() : 0 }, series: null,
     spec: { scope: 'qa' }, o, name: title, desc, dest: o.dest, dirHandle: o.dest === 'folder' ? state.dirHandle : null,
     dirName: o.dest === 'folder' && state.dirHandle ? state.dirHandle.name : '', status: 'waiting', done: 0, total: 0, failed: [], added: new Date().toISOString(),
   }]);
@@ -2149,9 +2149,11 @@ async function runQaJob(job) {
   const cancelled = () => state.cancelJid === job.jid || state.stopAll;
   const tids = Array.from(new Set(P.flatMap(c => c.secs.flatMap(s => s.nodes.flatMap(n => n.ids)))));
   const todo = [];
-  for (const t of tids) { const c = await IDB.get('secs', qaKey(lang, t)); if (!c || (job.qa.counts[t] != null && c.n !== job.qa.counts[t])) todo.push(t); }
+  const fresh = job.qa.fresh || 0;   // «استخراج الكل»: everything is fetched again; only what this same job already fetched (before a stop or a retry) is kept
+  for (const t of tids) { const c = await IDB.get('secs', qaKey(lang, t));
+    if (fresh ? !(c && c.at >= fresh) : (!c || (job.qa.counts[t] != null && c.n !== job.qa.counts[t]))) todo.push(t); }
   job.total = tids.length; job.done = tids.length - todo.length; job.fromCache = job.done;
-  log(`بدء: ${job.book.title} — ${job.desc} — ${subjTxt(tids.length)}${job.done ? `، منها ${job.done} محفوظة مسبقاً` : ''}.`);
+  log(`بدء: ${job.book.title} — ${job.desc} — ${subjTxt(tids.length)}${job.done ? `، منها ${job.done} ${fresh ? 'جُلبت في هذه المهمة قبل التوقف' : 'محفوظة مسبقاً'}` : ''}${fresh ? ' — جلب كامل من جديد' : ''}.`);
   let at = 0, lastSave = 0;
   const upd = () => {
     const r = meter.rate(); job.eta = r ? fmtTime((job.total - job.done) / r) : 'يُحسب بعد بضعة مواضيع';
@@ -2168,7 +2170,7 @@ async function runQaJob(job) {
         const r = await fetchQaTopic(lang, t, o.retries);
         const expect = job.qa.counts[t];
         if (!r.gone && expect && r.items.length < expect) log(`تنبيه: الموضوع ${t} فيه ${r.items.length} من ${expect} سؤالاً بحسب الفهرس.`, 'e');
-        await IDB.set('secs', qaKey(lang, t), { n: expect != null ? expect : r.items.length, items: r.items, date: today(), gone: !!r.gone });
+        await IDB.set('secs', qaKey(lang, t), { n: expect != null ? expect : r.items.length, items: r.items, date: today(), at: Date.now(), gone: !!r.gone });
         job.done++; job.fetchedNow++; meter.tick(); upd();
       } catch (e) { job.failed.push(t); log(`✗ الموضوع ${t}: ${e.message}`, 'e'); }
       if (o.delayMs) await sleep(o.delayMs);

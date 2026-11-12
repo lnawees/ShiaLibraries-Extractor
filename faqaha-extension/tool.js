@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '3.5.1'; } })();
+const VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '3.5.2'; } })();
 const APP = 'مستخرج النصوص (مكتبة الفقاهة)';
 
 /* ───────── single instance / upgrade over an older version ───────── */
