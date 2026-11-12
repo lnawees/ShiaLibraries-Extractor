@@ -1,9 +1,15 @@
-// مستخرج النصوص (مكتبة الفقاهة) — background service worker
+// مستخرج النصوص (الفقاهة + السيستاني) — background service worker
 const LIB = /^https:\/\/(ar\.)?lib\.eshia\.ir\//; /*TEST_HOSTS*/
 
-// Toolbar button (or Alt+Shift+F): open/close the panel on a library page,
+const SIS = /^https:\/\/(www\.)?sistani\.(org|com)\//;
+
+// Toolbar button (or Alt+Shift+F): open/close the panel on a library page or a sistani.org page,
 // or open the library if the current tab is somewhere else.
 async function openTool(tab) {
+  if (tab && tab.url && SIS.test(tab.url)) {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['sistani.js'] });
+    return;
+  }
   if (!tab || !tab.url || !LIB.test(tab.url)) {
     await chrome.tabs.create({ url: 'https://ar.lib.eshia.ir/' });
     return;
@@ -11,6 +17,12 @@ async function openTool(tab) {
   // The tool keeps its state between clicks: running it again toggles the panel.
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['tool.js'] });
 }
+// Alt+Shift+S: the Sistani tool on a sistani.org tab, otherwise open the site's fatwa books
+chrome.commands.onCommand.addListener(async (cmd, tab) => {
+  if (cmd !== 'open-sistani') return;
+  if (tab && tab.url && SIS.test(tab.url)) await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['sistani.js'] });
+  else await chrome.tabs.create({ url: 'https://www.sistani.org/arabic/book/fatwa/' });
+});
 chrome.action.onClicked.addListener(openTool);
 
 // Saving through Chrome's own downloads, so the log can later show the file in its folder.
