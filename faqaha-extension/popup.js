@@ -3,6 +3,7 @@
 const SITES = [
   { re: /^https:\/\/(ar\.)?lib\.eshia\.ir\//, file: 'tool.js' },
   { re: /^https:\/\/(www\.)?sistani\.(org|com)\//, file: 'sistani.js' },
+  { re: /^https:\/\/(www\.)?ablibrary\.net\//, file: 'ablibrary.js' },
 ];
 document.getElementById('ver').textContent = 'الإصدار ' + chrome.runtime.getManifest().version;
 const showList = () => { document.getElementById('busy').hidden = true; document.getElementById('list').hidden = false; };

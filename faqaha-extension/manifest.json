@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "مستخرج النصوص (الفقاهة + موقع السيد السيستاني)",
+  "name": "مستخرج النصوص (الفقاهة + السيد السيستاني + مكتبة أهل البيت)",
   "short_name": "مستخرج النصوص",
-  "version": "3.5.2",
-  "description": "استخراج النصوص إلى ملفات نصية من مكتبة مدرسة الفقاهة ومن موقع السيد السيستاني (الكتب الفتوائية، والاستفتاءات مصنّفة على أبواب منهاج الصالحين).",
+  "version": "3.6.0",
+  "description": "استخراج النصوص إلى ملفات نصية من مكتبة مدرسة الفقاهة، وموقع السيد السيستاني (الكتب الفتوائية والاستفتاءات)، ومكتبة أهل البيت (ablibrary.net).",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -11,7 +11,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "مستخرج النصوص — مكتبة الفقاهة وموقع السيد السيستاني",
+    "default_title": "مستخرج النصوص — الفقاهة، السيد السيستاني، مكتبة أهل البيت",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png"
@@ -31,14 +31,17 @@
     "https://www.sistani.org/*",
     "https://sistani.org/*",
     "https://www.sistani.com/*",
-    "https://sistani.com/*"
+    "https://sistani.com/*",
+    "https://ablibrary.net/*",
+    "https://www.ablibrary.net/*",
+    "https://grpc.ablibrary.net/*"
   ],
   "commands": {
     "_execute_action": {
       "suggested_key": {
         "default": "Alt+Shift+F"
       },
-      "description": "فتح الأداة أو إغلاقها (في مكتبة الفقاهة أو موقع السيد السيستاني)، أو عرض المواقع المتاحة"
+      "description": "فتح الأداة أو إغلاقها (في مكتبة الفقاهة أو موقع السيد السيستاني أو مكتبة أهل البيت)، أو عرض المواقع المتاحة"
     },
     "open-sistani": {
       "suggested_key": {
