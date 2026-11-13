@@ -4,6 +4,7 @@ const LIB = /^https:\/\/(ar\.)?lib\.eshia\.ir\//; /*TEST_HOSTS*/
 
 const SIS = /^https:\/\/(www\.)?sistani\.(org|com)\//;
 const ABL = /^https:\/\/(www\.)?ablibrary\.net\//;
+const RFD = /^https:\/\/books\.rafed\.net\//;
 
 // Toolbar button (or Alt+Shift+F): open/close the panel on a library page or a sistani.org page,
 // or open the library if the current tab is somewhere else.
@@ -14,6 +15,10 @@ async function openTool(tab) {
   }
   if (tab && tab.url && ABL.test(tab.url)) {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['ablibrary.js'] });
+    return;
+  }
+  if (tab && tab.url && RFD.test(tab.url)) {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['rafed.js'] });
     return;
   }
   if (!tab || !tab.url || !LIB.test(tab.url)) {

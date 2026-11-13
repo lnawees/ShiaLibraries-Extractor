@@ -302,9 +302,10 @@ async function completeness(bookId, P, recsIn) {
   }
   return c;
 }
+const blankTxt = n => n === 1 ? 'صفحة واحدة فارغة' : n === 2 ? 'صفحتان فارغتان' : pagesTxt(n) + ' فارغة';
 const compLine = c => c.miss.length
   ? `تنبيه: هذا الملف ناقص — ينقصه ${pagesTxt(c.miss.length)} من ${c.total}: ${missList(c.miss)}\n`
-  : `اكتمال الاستخراج: ${c.total} / ${c.total} صفحة${c.blank.length ? `، منها ${pagesTxt(c.blank.length)} فارغة في النسخة المطبوعة` : ''}\n`;
+  : `اكتمال الاستخراج: ${c.total} / ${c.total} صفحة${c.blank.length ? `، منها ${blankTxt(c.blank.length)} في النسخة المطبوعة` : ''}\n`;
 
 /* ───────── text formatting (o = a settings snapshot) ───────── */
 const TASHKEEL = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
@@ -551,7 +552,7 @@ root.innerHTML = `<style>${CSS}</style>
   <button class="icon" id="close" title="إغلاق" aria-label="إغلاق">×</button>
  </header>
  <div class="strip"></div>
- <div class="sites" aria-label="المواقع المدعومة"><span class="sl">المواقع المدعومة:</span><a href="https://ar.lib.eshia.ir/" target="_blank" class="cur" aria-current="page" title="أنت هنا">● مكتبة الفقاهة</a><a href="https://www.sistani.org/arabic/book/fatwa/" target="_blank" class="" title="افتح موقع السيد السيستاني">موقع السيد السيستاني</a><a href="https://ablibrary.net/" target="_blank" class="" title="افتح مكتبة أهل البيت">مكتبة أهل البيت</a></div>
+ <div class="sites" aria-label="المواقع المدعومة"><span class="sl">المواقع المدعومة:</span><a href="https://ar.lib.eshia.ir/" target="_blank" class="cur" aria-current="page" title="أنت هنا">● مكتبة الفقاهة</a><a href="https://www.sistani.org/arabic/book/fatwa/" target="_blank" class="" title="افتح موقع السيد السيستاني">موقع السيد السيستاني</a><a href="https://ablibrary.net/" target="_blank" class="" title="افتح مكتبة أهل البيت">مكتبة أهل البيت</a><a href="https://books.rafed.net/" target="_blank" class="" title="افتح مكتبة رافد">مكتبة رافد</a></div>
  <nav role="tablist">
   <button role="tab" data-tab="ex" aria-selected="true">الاستخراج</button>
   <button role="tab" data-tab="cat" aria-selected="false">فهرس المكتبة</button>
@@ -1641,7 +1642,7 @@ async function finishJob(job, partial) {
   if ($('#results').childNodes.length) renderResults(true);
   const fetched = job.fetchedNow || 0, cached = job.fromCache || 0;
   const stats = fetched === 0 ? 'كل الصفحات كانت محفوظة مسبقاً، فلم يُجلب شيء من الموقع.' : `جُلب من الموقع ${pagesTxt(fetched)}${cached ? `، ومن المحفوظ ${pagesTxt(cached)}` : ''}.`;
-  const emptyTxt = comp.miss.length ? ` محفوظ ناقصاً: ينقصه ${pagesTxt(comp.miss.length)}.` : ` كامل: ${comp.total} / ${comp.total}${comp.blank.length ? `، منها ${pagesTxt(comp.blank.length)} فارغة في النسخة المطبوعة` : ''}.`;
+  const emptyTxt = comp.miss.length ? ` محفوظ ناقصاً: ينقصه ${pagesTxt(comp.miss.length)}.` : ` كامل: ${comp.total} / ${comp.total}${comp.blank.length ? `، منها ${blankTxt(comp.blank.length)} في النسخة المطبوعة` : ''}.`;
   log(`✓ تم: ${b.title} — ${stats}${emptyTxt} المدة: ${fmtElapsed(jobDur(job))}.`, 's');
   status(`<b>تم: ${esc(b.title)}</b>. ${files.length === 1 ? 'ملف واحد' : files.length + ' ملفات'}.`, 100);
   $('#barFill').parentNode.classList.remove('flash'); void $('#barFill').offsetWidth; $('#barFill').parentNode.classList.add('flash');

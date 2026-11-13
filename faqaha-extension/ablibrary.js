@@ -673,7 +673,7 @@ root.innerHTML = `<style>${CSS}</style>
   <button class="icon" id="close" title="إغلاق" aria-label="إغلاق">×</button>
  </header>
  <div class="strip"></div>
- <div class="sites" aria-label="المواقع المدعومة"><span class="sl">المواقع المدعومة:</span><a href="https://ar.lib.eshia.ir/" target="_blank" class="" title="افتح مكتبة الفقاهة">مكتبة الفقاهة</a><a href="https://www.sistani.org/arabic/book/fatwa/" target="_blank" class="" title="افتح موقع السيد السيستاني">موقع السيد السيستاني</a><a href="https://ablibrary.net/" target="_blank" class="cur" aria-current="page" title="أنت هنا">● مكتبة أهل البيت</a></div>
+ <div class="sites" aria-label="المواقع المدعومة"><span class="sl">المواقع المدعومة:</span><a href="https://ar.lib.eshia.ir/" target="_blank" class="" title="افتح مكتبة الفقاهة">مكتبة الفقاهة</a><a href="https://www.sistani.org/arabic/book/fatwa/" target="_blank" class="" title="افتح موقع السيد السيستاني">موقع السيد السيستاني</a><a href="https://ablibrary.net/" target="_blank" class="cur" aria-current="page" title="أنت هنا">● مكتبة أهل البيت</a><a href="https://books.rafed.net/" target="_blank" class="" title="افتح مكتبة رافد">مكتبة رافد</a></div>
  <nav role="tablist">
   <button role="tab" data-tab="ex" aria-selected="true">الاستخراج</button>
   <button role="tab" data-tab="cat" aria-selected="false">فهرس المكتبة</button>
@@ -1729,9 +1729,10 @@ async function completeness(bookId, P, recsIn) {
   }
   return c;
 }
+const blankTxt = n => n === 1 ? 'صفحة واحدة فارغة' : n === 2 ? 'صفحتان فارغتان' : pagesTxt(n) + ' فارغة';
 const compLine = (b, c) => c.miss.length
   ? `تنبيه: هذا الملف ناقص — ينقصه ${pagesTxt(c.miss.length)} من ${c.total}: ${missList(b, c.miss)}\n`
-  : `اكتمال الاستخراج: ${c.total} / ${c.total} صفحة${c.blank.length ? `، منها ${pagesTxt(c.blank.length)} فارغة في الأصل (${missList(b, c.blank)})` : ''}\n`;
+  : `اكتمال الاستخراج: ${c.total} / ${c.total} صفحة${c.blank.length ? `، منها ${blankTxt(c.blank.length)} في الأصل (${missList(b, c.blank)})` : ''}\n`;
 async function buildVolumeText(bookId, p, o, footTitle, recsIn, marks) {
   const recs = recsIn || await IDB.prefix('pages', `${bookId}|${p.vol}|`);
   const vid = vidOf(WORKS[bookId] || {}, p.vol);
@@ -1872,7 +1873,7 @@ async function finishJob(job, partial) {
   if ($('#results').childNodes.length) renderResults(true);
   const fetched = job.fetchedNow || 0, cached = job.fromCache || 0;
   const stats = fetched === 0 ? 'كل الصفحات كانت محفوظة مسبقاً، فلم يُجلب شيء من الموقع.' : `جُلب من الموقع ${pagesTxt(fetched)}${cached ? `، ومن المحفوظ ${pagesTxt(cached)}` : ''}.`;
-  const emptyTxt = comp.miss.length ? ` محفوظ ناقصاً: ينقصه ${pagesTxt(comp.miss.length)}.` : ` كامل: ${comp.total} / ${comp.total}${comp.blank.length ? `، منها ${pagesTxt(comp.blank.length)} فارغة في الأصل` : ''}.`;
+  const emptyTxt = comp.miss.length ? ` محفوظ ناقصاً: ينقصه ${pagesTxt(comp.miss.length)}.` : ` كامل: ${comp.total} / ${comp.total}${comp.blank.length ? `، منها ${blankTxt(comp.blank.length)} في الأصل` : ''}.`;
   log(`✓ تم: ${b.title} — ${stats}${emptyTxt} المدة: ${fmtElapsed(jobDur(job))}.`, 's');
   status(`<b>تم: ${esc(b.title)}</b>. ${files.length === 1 ? 'ملف واحد' : files.length + ' ملفات'}.`, 100);
   $('#barFill').parentNode.classList.remove('flash'); void $('#barFill').offsetWidth; $('#barFill').parentNode.classList.add('flash');
@@ -1885,7 +1886,7 @@ function renderHistory() {
   const H = state.history;
   $('#histList').innerHTML = H.length ? H.map(h => `<div class="hist" id="hist-${esc(h.hid)}">
     <div class="t">${esc(h.title)}</div>
-    <div class="m">${esc(h.author)}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${h.pages} صفحة.${h.dur ? ` المدة: ${fmtElapsed(h.dur)}.` : ''}${h.empty ? ` <span class="lbl">ناقص ${pagesTxt(h.empty)}.</span>` : ' كامل.'}${h.blank ? ` منها ${pagesTxt(h.blank)} فارغة في الأصل.` : ''}</div>
+    <div class="m">${esc(h.author)}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${h.pages} صفحة.${h.dur ? ` المدة: ${fmtElapsed(h.dur)}.` : ''}${h.empty ? ` <span class="lbl">ناقص ${pagesTxt(h.empty)}.</span>` : ' كامل.'}${h.blank ? ` منها ${blankTxt(h.blank)} في الأصل.` : ''}</div>
     <div class="m">حُفظ في: ${h.dest === 'folder' ? `المجلد «${esc(h.dirName)}»${h.sub ? ' / ' + esc(h.sub) : ''}` : 'مجلد التنزيلات' + (h.sub ? ' / ' + esc(h.sub) : '')}</div>
     ${h.files.map((f, i) => `<div class="f"><code>${esc(fnd(h.dl && h.dl[i] && h.dl[i].path ? h.dl[i].path : f))}</code>
       ${((h.where && h.where[i]) || h.dest) === 'folder' ? `<button class="btn small" data-ha="open" data-h="${esc(h.hid)}" data-i="${i}">فتح الملف</button>` : ''}
