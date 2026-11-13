@@ -366,170 +366,248 @@ const host = document.createElement('div');
 host.id = 'rafed-tool-host';
 host.style.cssText = 'all:initial;position:fixed;inset:0 0 0 auto;z-index:2147483647;';
 document.documentElement.appendChild(host);
+
+/* ───────── theme: the panel takes the colours of the site it runs on, and follows its light/dark mode ───────── */
+const THEME_SITE = 'rafed';
+/* a palette is a few base colours; everything else is mixed from them */
+const derive = p => Object.assign({
+  chrome2: 'color-mix(in srgb, var(--chrome) 84%, #000)', chromeFg2: 'color-mix(in srgb, var(--chromeFg) 84%, var(--chrome))',
+  chromeMuted: 'color-mix(in srgb, var(--chromeFg) 62%, var(--chrome))', chromeLine: 'color-mix(in srgb, var(--chromeFg) 24%, var(--chrome))',
+  chromeLine2: 'color-mix(in srgb, var(--chromeFg) 13%, var(--chrome))', strip: 'color-mix(in srgb, var(--accent) 75%, var(--chrome))',
+  accentHi: 'color-mix(in srgb, var(--accent) 82%, #fff)', link: 'var(--accent)', orange: 'var(--lbl)', red: '#e5484d',
+  card2: 'color-mix(in srgb, var(--card) 95%, var(--ink))', line: 'color-mix(in srgb, var(--ink) 12%, var(--card))', lineS: 'color-mix(in srgb, var(--ink) 24%, var(--card))',
+  soft: 'color-mix(in srgb, var(--ink) 8%, var(--card))', secHead: 'color-mix(in srgb, var(--accent) 22%, var(--card))', secHeadFg: 'var(--ink)', sumFg: 'var(--secHeadFg)',
+  btnP: 'var(--accent)', btnPFg: 'var(--onAccent)', btnPHi: 'var(--accentHi)',
+  sel: 'color-mix(in srgb, var(--accent) 17%, var(--card))', hover: 'color-mix(in srgb, var(--accent) 8%, var(--card))', tint: 'color-mix(in srgb, var(--accent) 12%, var(--card))',
+  tintB: 'color-mix(in srgb, var(--accent) 38%, var(--card))', zebra: 'color-mix(in srgb, var(--ink) 6%, var(--card))',
+  grp: 'color-mix(in srgb, var(--ink) 5%, var(--card))', grpHi: 'color-mix(in srgb, var(--accent) 12%, var(--card))', grpSel: 'color-mix(in srgb, var(--accent) 22%, var(--card))',
+  grp2: 'color-mix(in srgb, var(--ink) 3%, var(--card))', ser: 'color-mix(in srgb, var(--accent) 6%, var(--card))',
+  okS: '#2e9b57', okBg: 'color-mix(in srgb, #2e9b57 18%, var(--card))', ok: 'color-mix(in srgb, #2e9b57 62%, var(--ink))',
+  errBg: 'color-mix(in srgb, #e0592a 18%, var(--card))', err: 'color-mix(in srgb, #e0592a 72%, var(--ink))',
+  warnBg: 'color-mix(in srgb, #e0a32e 20%, var(--card))', warn: 'color-mix(in srgb, #e0a32e 55%, var(--ink))',
+  off: 'color-mix(in srgb, var(--ink) 9%, var(--card))', flash: 'color-mix(in srgb, #ffd54a 35%, var(--card))', btnWarnB: 'color-mix(in srgb, var(--red) 40%, var(--card))',
+  barBg: 'color-mix(in srgb, var(--chromeFg) 18%, var(--chrome2))',
+}, p);
+const PALETTES = {
+  sistani: { light: derive({ chrome: '#dcedf7', chrome2: '#cbe4f2', chromeFg: '#0f3d5e', strip: '#5fc0e3', accent: '#2a8bc4', onAccent: '#ffffff', link: '#1f5d8f', lbl: '#1b7a36', orange: '#cc2b2b',
+    bg: '#e6eef3', card: '#f7f8f9', ink: '#1f2a30', muted: '#5d6a72', secHead: '#1f5d8f', secHeadFg: '#ffffff', sumFg: '#dbeaf5', btnP: '#1f5d8f', btnPFg: '#ffffff', btnPHi: '#2a73ad' }) },
+  ablib: {   /* used until the site's own colours are read */
+    dark: derive({ chrome: '#030707', chromeFg: '#e2ecea', accent: '#4fb0aa', onAccent: '#04201f', lbl: '#d1a868', bg: '#0a1112', card: '#0f1a1b', ink: '#e2ecea', muted: '#8fa5a2' }),
+    light: derive({ chrome: '#f1f6f6', chrome2: 'color-mix(in srgb, var(--chrome) 93%, #000)', chromeFg: '#0f2a2b', accent: '#1b7a7b', onAccent: '#ffffff', lbl: '#a07032', bg: '#e6efef', card: '#ffffff', ink: '#0f2526', muted: '#58706f' }) },
+  rafed: {
+    dark: derive({ chrome: '#1f2937', chromeFg: '#f3f4f6', accent: '#2f8cff', onAccent: '#ffffff', link: '#6aa8ff', lbl: '#c9a86a', bg: '#111827', card: '#1e2533', ink: '#f3f4f6', muted: '#9ca3af', secHead: '#273142', secHeadFg: '#e9cf9a', sumFg: '#cbd5e1' }),
+    light: derive({ chrome: '#ffffff', chrome2: '#f1f3f6', chromeFg: '#1f2937', accent: '#007cff', onAccent: '#ffffff', link: '#1d6fd6', lbl: '#a8884f', bg: '#f3f4f6', card: '#ffffff', ink: '#111827', muted: '#6b7280', secHead: '#eef2f7', secHeadFg: '#1f2937', sumFg: '#4b5563' }) },
+};
+const siteIsDark = () => {
+  const h = document.documentElement, b = document.body;
+  if (h.classList.contains('dark') || (b && b.classList.contains('dark')) || h.getAttribute('data-theme') === 'dark') return true;
+  if (h.classList.contains('light') || h.getAttribute('data-theme') === 'light') return false;
+  return /dark/.test(h.style.colorScheme || getComputedStyle(h).colorScheme || '') && !/light/.test(h.style.colorScheme || '');
+};
+/* the colour a class of the site's own stylesheet gives (empty if the class does not exist there) */
+function siteColor(cls, prop) {
+  if (!document.body) return '';
+  const d = document.createElement('div');
+  d.className = cls; d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none';
+  document.body.appendChild(d);
+  const v = getComputedStyle(d)[prop]; d.remove();
+  return v && !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(v) ? v : '';
+}
+let themeSig = '';
+function applyTheme() {
+  const pal = PALETTES[THEME_SITE];
+  if (!pal) return;
+  const dark = !!pal.dark && siteIsDark();
+  const p = Object.assign({}, dark ? pal.dark : pal.light);
+  if (THEME_SITE === 'ablib') {        // the site's palette menu changes these; read them as they are now
+    const base = getComputedStyle(document.body || document.documentElement).color;
+    const pick = (k, cls, prop, inheritOk) => { const v = siteColor(cls, prop); if (v && (inheritOk || v !== base)) p[k] = v; };
+    pick('accent', 'bg-accent', 'backgroundColor'); pick('onAccent', 'text-accent-foreground', 'color');
+    pick('chrome', 'bg-background', 'backgroundColor'); pick('card', 'bg-surface', 'backgroundColor');
+    pick('ink', 'text-foreground', 'color', true); pick('muted', 'text-muted', 'color');
+    p.chromeFg = p.ink; p.bg = 'color-mix(in srgb, var(--chrome) 55%, var(--card))';
+  }
+  const sig = (dark ? 'd' : 'l') + JSON.stringify(p);
+  if (sig === themeSig) return;
+  themeSig = sig;
+  for (const k in p) host.style.setProperty('--' + k, p[k]);
+  host.style.colorScheme = dark ? 'dark' : 'light';
+}
+let themeRaf = 0;
+const themeSoon = () => { cancelAnimationFrame(themeRaf); themeRaf = requestAnimationFrame(applyTheme); };
+applyTheme();
+if (PALETTES[THEME_SITE]) {
+  const mo = new MutationObserver(themeSoon);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-system-theme'] });
+  if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
+  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeSoon); } catch (e) {}
+  setTimeout(applyTheme, 1500);         // after the site has finished applying its saved theme
+}
 const root = host.attachShadow({ mode: 'open' });
 
 const CSS = `
 :host{all:initial}
+:host{--chrome:#2c3e4e;--chrome2:#1a2531;--chromeFg:#fff;--chromeFg2:#d3dce4;--chromeMuted:#b0c2d0;--chromeLine:#4a5d6e;--chromeLine2:#3c5062;--strip:#748b9c;--accent:#45c3c4;--accentHi:#5dc1d0;--onAccent:#1a2531;--link:#017d90;--lbl:#ff6c13;--orange:#ff6c13;--red:#dd0400;--bg:#2c3e4e;--card:#fff;--card2:#fbfcfd;--ink:#1f2b36;--muted:#5a6b7a;--line:#d3dce4;--lineS:#b0c2d0;--soft:#d3dce4;--secHead:#7d98ae;--secHeadFg:#fff;--sumFg:#eef3f7;--btnP:#2c3e4e;--btnPFg:#fff;--btnPHi:#3a5163;--sel:#e3f5f5;--hover:#f1f6f8;--tint:#e9f6f6;--tintB:#bfe3e4;--zebra:#eef2f5;--grp:#f1f5f8;--grpHi:#e7eff4;--grpSel:#d9f0f0;--grp2:#f8fafb;--ser:#f6f9fb;--okBg:#d8f0e0;--ok:#1e6b3a;--okS:#2e9b57;--errBg:#fde3d4;--err:#b04a0e;--warnBg:#fff6e5;--warn:#8a5a12;--off:#eceff2;--flash:#fff1c9;--btnWarnB:#e7b3ae;--barBg:#34485a;--slate:var(--chrome);--deep:var(--chrome2);--steel:var(--secHead);--steel2:var(--strip);--steelL:var(--lineS);--mist:var(--line);--teal:var(--accent);--tealL:var(--accentHi);--tealD:var(--link);}
 *{box-sizing:border-box}
-.fq{--slate:#2c3e4e;--deep:#1a2531;--steel:#7d98ae;--steel2:#748b9c;--steelL:#b0c2d0;--mist:#d3dce4;--teal:#45c3c4;--tealL:#5dc1d0;--tealD:#017d90;--orange:#ff6c13;--red:#dd0400;--ink:#1f2b36;--muted:#5a6b7a;
+.fq{
  font:14px/1.6 "Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif;color:var(--ink);direction:rtl;
- position:fixed;top:0;right:0;height:100vh;width:min(560px,100vw);background:var(--slate);
- border-left:1px solid var(--deep);box-shadow:-14px 0 40px rgba(10,20,30,.45);display:flex;flex-direction:column}
+ position:fixed;top:0;right:0;height:100vh;width:min(560px,100vw);background:var(--chrome);
+ border-left:1px solid var(--chrome2);box-shadow:-14px 0 40px rgba(10,20,30,.45);display:flex;flex-direction:column}
 .fq[hidden]{display:none}
-header{background:var(--slate);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px}
+header{background:var(--chrome);color:var(--chromeFg);padding:12px 16px;display:flex;align-items:center;gap:10px}
 header svg{width:34px;height:34px;flex:none}
 header .brand{font:700 18px/1.25 "Noto Naskh Arabic","Traditional Arabic","Amiri","Times New Roman",serif;flex:1}
-header .brand small{display:block;font:12px "Segoe UI",Tahoma,sans-serif;color:var(--steelL)}
-.icon{background:transparent;border:1px solid #4a5d6e;color:var(--mist);width:30px;height:30px;border-radius:4px;cursor:pointer;font-size:16px;line-height:1}
-.icon:hover{border-color:var(--teal);color:var(--teal)}
-.strip{height:7px;background:var(--steel2) repeating-linear-gradient(90deg,transparent 0 10px,rgba(255,255,255,.18) 10px 12px,transparent 12px 18px)}
-.sites{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;padding:6px 12px;background:var(--slate);border-bottom:1px solid #3c5062;font:12px "Segoe UI",Tahoma,sans-serif}
-.sites .sl{color:var(--steelL);margin-left:2px}
-.sites a{color:var(--mist);text-decoration:none;border:1px solid #4a5d6e;border-radius:11px;padding:1px 9px;line-height:18px}
-.sites a:hover{border-color:var(--teal);color:#fff}
-.sites a.cur{background:var(--teal);border-color:var(--teal);color:var(--deep);font-weight:700}
-.sign{margin-top:8px;text-align:center;font:11.5px "Segoe UI",Tahoma,sans-serif;color:var(--steelL);letter-spacing:.3px;direction:ltr}
-nav{display:flex;background:var(--slate);padding:0 6px;border-bottom:1px solid #3c5062}
-nav button{flex:1;position:relative;background:none;border:0;color:var(--steelL);padding:9px 4px 12px;font:600 13.5px inherit;font-family:inherit;cursor:pointer}
-nav button:hover{color:#fff}
-nav button[aria-selected=true]{color:var(--teal)}
-nav button[aria-selected=true]::after{content:"";position:absolute;bottom:2px;left:50%;margin-left:-5px;border:5px solid transparent;border-top-color:var(--teal)}
+header .brand small{display:block;font:12px "Segoe UI",Tahoma,sans-serif;color:var(--chromeMuted)}
+.icon{background:transparent;border:1px solid var(--chromeLine);color:var(--chromeFg2);width:30px;height:30px;border-radius:4px;cursor:pointer;font-size:16px;line-height:1}
+.icon:hover{border-color:var(--accent);color:var(--accent)}
+.strip{height:7px;background:var(--strip) repeating-linear-gradient(90deg,transparent 0 10px,rgba(255,255,255,.18) 10px 12px,transparent 12px 18px)}
+.sites{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;padding:6px 12px;background:var(--chrome);border-bottom:1px solid var(--chromeLine2);font:12px "Segoe UI",Tahoma,sans-serif}
+.sites .sl{color:var(--chromeMuted);margin-left:2px}
+.sites a{color:var(--chromeFg2);text-decoration:none;border:1px solid var(--chromeLine);border-radius:11px;padding:1px 9px;line-height:18px}
+.sites a:hover{border-color:var(--accent);color:var(--chromeFg)}
+.sites a.cur{background:var(--accent);border-color:var(--accent);color:var(--onAccent);font-weight:700}
+.sign{margin-top:8px;text-align:center;font:11.5px "Segoe UI",Tahoma,sans-serif;color:var(--chromeMuted);letter-spacing:.3px;direction:ltr}
+nav{display:flex;background:var(--chrome);padding:0 6px;border-bottom:1px solid var(--chromeLine2)}
+nav button{flex:1;position:relative;background:none;border:0;color:var(--chromeMuted);padding:9px 4px 12px;font:600 13.5px inherit;font-family:inherit;cursor:pointer}
+nav button:hover{color:var(--chromeFg)}
+nav button[aria-selected=true]{color:var(--accent)}
+nav button[aria-selected=true]::after{content:"";position:absolute;bottom:2px;left:50%;margin-left:-5px;border:5px solid transparent;border-top-color:var(--accent)}
 nav .count{display:inline-block;min-width:18px;padding:0 5px;margin-right:4px;border-radius:9px;background:var(--orange);color:#fff;font-size:11.5px;line-height:18px}
 nav .count:empty{display:none}
-main{flex:1;overflow:auto;padding:12px 12px 18px;background:var(--slate)}
-section{background:#fff;border:1px solid var(--steelL);margin:0 0 12px}
-section>h3{margin:0;background:var(--steel);color:#fff;font:700 13.5px/1.4 inherit;font-family:inherit;padding:7px 12px}
+main{flex:1;overflow:auto;padding:12px 12px 18px;background:var(--bg)}
+section{background:var(--card);border:1px solid var(--lineS);margin:0 0 12px}
+section>h3{margin:0;background:var(--secHead);color:var(--secHeadFg);font:700 13.5px/1.4 inherit;font-family:inherit;padding:7px 12px}
 section>.in{padding:10px 12px}
 label{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row>input.grow{flex:1;min-width:120px}
-input[type=text],input[type=number],input:not([type]),select{font:inherit;border:1px solid var(--steelL);background:#fff;color:var(--ink);border-radius:2px;padding:6px 9px;min-width:0}
+input[type=text],input[type=number],input:not([type]),select{font:inherit;border:1px solid var(--lineS);background:var(--card);color:var(--ink);border-radius:2px;padding:6px 9px;min-width:0}
 input[type=number]{width:84px}
-input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
-input[type=checkbox],input[type=radio]{accent-color:var(--tealD);width:16px;height:16px;margin:0}
-.btn{font:600 13.5px inherit;font-family:inherit;border-radius:2px;padding:7px 14px;cursor:pointer;border:1px solid var(--steelL);background:#fff;color:var(--slate)}
-.btn:hover{border-color:var(--slate)}
-.btn.primary{background:var(--slate);border-color:var(--slate);color:#fff}
-.btn.primary:hover{background:#3a5163}
-.btn.warn{color:var(--red);border-color:#e7b3ae}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=checkbox],input[type=radio]{accent-color:var(--link);width:16px;height:16px;margin:0}
+.btn{font:600 13.5px inherit;font-family:inherit;border-radius:2px;padding:7px 14px;cursor:pointer;border:1px solid var(--lineS);background:var(--card);color:var(--ink)}
+.btn:hover{border-color:var(--link)}
+.btn.primary{background:var(--btnP);border-color:var(--btnP);color:var(--btnPFg)}
+.btn.primary:hover{background:var(--btnPHi)}
+.btn.warn{color:var(--red);border-color:var(--btnWarnB)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.small{padding:3px 10px;font-size:12.5px}
 .hint{color:var(--muted);font-size:12.5px;margin:2px 0 0}
 .msg{font-size:13px;margin-top:8px;color:var(--muted)}
 .msg b{color:var(--ink)}
-.lbl{color:var(--orange);font-weight:600}
-.book{border:1px solid var(--steelL);border-right:4px solid var(--teal);padding:10px 12px;margin-top:10px;background:#fbfcfd}
+.lbl{color:var(--lbl);font-weight:600}
+.book{border:1px solid var(--lineS);border-right:4px solid var(--accent);padding:10px 12px;margin-top:10px;background:var(--card2)}
 .book .t{font:700 21px/1.4 "Noto Naskh Arabic","Traditional Arabic","Amiri","Times New Roman",serif;color:var(--ink)}
 .book .a{font:16px/1.5 "Noto Naskh Arabic","Traditional Arabic","Amiri",serif}
 .book .m{color:var(--muted);font-size:12.5px;margin-top:4px}
-.book a,.linkish{color:var(--tealD);cursor:pointer;text-decoration:underline;background:none;border:0;font:inherit;padding:0}
-.done-note{margin-top:8px;padding:6px 10px;background:#e9f6f6;border:1px solid #bfe3e4;font-size:13px}
-.empty{color:var(--muted);font-size:13px;border:1px dashed var(--steelL);padding:10px 12px;margin-top:10px}
+.book a,.linkish{color:var(--link);cursor:pointer;text-decoration:underline;background:none;border:0;font:inherit;padding:0}
+.done-note{margin-top:8px;padding:6px 10px;background:var(--tint);border:1px solid var(--tintB);font-size:13px}
+.empty{color:var(--muted);font-size:13px;border:1px dashed var(--lineS);padding:10px 12px;margin-top:10px}
 .vols{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:4px;margin:8px 0}
-.vols button{font:600 13px inherit;font-family:inherit;border:1px solid var(--steelL);background:#fff;border-radius:2px;padding:5px 0;cursor:pointer;color:var(--ink)}
-.vols button[aria-pressed=true]{background:var(--teal);border-color:var(--tealD);color:var(--deep)}
+.vols button{font:600 13px inherit;font-family:inherit;border:1px solid var(--lineS);background:var(--card);border-radius:2px;padding:5px 0;cursor:pointer;color:var(--ink)}
+.vols button[aria-pressed=true]{background:var(--accent);border-color:var(--link);color:var(--onAccent)}
 .sub{padding:4px 24px 2px 0}
 .sub[hidden]{display:none}
-details{border-top:1px solid var(--mist);margin-top:6px;padding-top:4px}
-summary{cursor:pointer;font-weight:700;color:var(--slate);font-size:13px;padding:4px 0}
-pre.preview{white-space:pre-wrap;word-break:break-word;background:#fbfcfd;border:1px solid var(--mist);padding:12px;max-height:240px;overflow:auto;margin:0;
+details{border-top:1px solid var(--line);margin-top:6px;padding-top:4px}
+summary{cursor:pointer;font-weight:700;color:var(--ink);font-size:13px;padding:4px 0}
+pre.preview{white-space:pre-wrap;word-break:break-word;background:var(--card2);color:var(--ink);border:1px solid var(--line);padding:12px;max-height:240px;overflow:auto;margin:0;
  font:16px/1.9 "Noto Naskh Arabic","Traditional Arabic","Amiri","Times New Roman",serif;direction:rtl}
-.fname{background:var(--mist);padding:3px 8px;display:inline-block;margin-top:4px;word-break:break-all;unicode-bidi:plaintext;direction:rtl}
-footer{background:var(--deep);color:var(--mist);padding:10px 14px 12px;border-top:3px solid var(--steel2)}
-.bar{height:8px;background:#34485a;overflow:hidden;margin:2px 0 6px}
-.bar>div{height:100%;width:0;background:var(--teal);transition:width .3s}
+.fname{background:var(--soft);padding:3px 8px;display:inline-block;margin-top:4px;word-break:break-all;unicode-bidi:plaintext;direction:rtl}
+footer{background:var(--chrome2);color:var(--chromeFg2);padding:10px 14px 12px;border-top:3px solid var(--strip)}
+.bar{height:8px;background:var(--barBg);overflow:hidden;margin:2px 0 6px}
+.bar>div{height:100%;width:0;background:var(--accent);transition:width .3s}
 .status{font-size:12.5px;min-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.status b{color:#fff}
+.status b{color:var(--chromeFg)}
 .actions{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;align-items:center}
-footer .btn{background:transparent;color:var(--mist);border-color:#4a5d6e}
-footer .btn:hover{border-color:var(--teal);color:#fff}
-footer .btn.primary{background:var(--teal);border-color:var(--teal);color:var(--deep)}
-footer .btn.primary:hover{background:var(--tealL)}
-footer .qinfo{font-size:12.5px;color:var(--steelL);margin-right:auto}
-.job{border-bottom:1px solid var(--mist);padding:9px 12px}
+footer .btn{background:transparent;color:var(--chromeFg2);border-color:var(--chromeLine)}
+footer .btn:hover{border-color:var(--accent);color:var(--chromeFg)}
+footer .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--onAccent)}
+footer .btn.primary:hover{background:var(--accentHi)}
+footer .qinfo{font-size:12.5px;color:var(--chromeMuted);margin-right:auto}
+.job{border-bottom:1px solid var(--line);padding:9px 12px}
 .job:last-child{border-bottom:0}
 .job .t{font:700 16px/1.4 "Noto Naskh Arabic","Traditional Arabic","Amiri",serif}
 .job .m{font-size:12.5px;color:var(--muted)}
 .job .row{margin-top:5px}
 .chip{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:2px;margin-left:6px;vertical-align:2px}
-.chip.waiting{background:var(--mist);color:var(--slate)}
-.chip.running{background:var(--teal);color:var(--deep)}
-.chip.done{background:#d8f0e0;color:#1e6b3a}
-.chip.incomplete,.chip.failed{background:#fde3d4;color:#b04a0e}
-.chip.cancelled{background:#eceff2;color:var(--muted)}
-.toc{max-height:300px;overflow:auto;border:1px solid var(--mist);margin-top:8px}
-.toc button{display:flex;gap:10px;width:100%;text-align:right;align-items:baseline;background:#fff;border:0;border-bottom:1px solid #eef2f5;padding:5px 10px;cursor:pointer;color:var(--ink);
+.chip.waiting{background:var(--soft);color:var(--ink)}
+.chip.running{background:var(--accent);color:var(--onAccent)}
+.chip.done{background:var(--okBg);color:var(--ok)}
+.chip.incomplete,.chip.failed{background:var(--errBg);color:var(--err)}
+.chip.cancelled{background:var(--off);color:var(--muted)}
+.toc{max-height:300px;overflow:auto;border:1px solid var(--line);margin-top:8px}
+.toc button{display:flex;gap:10px;width:100%;text-align:right;align-items:baseline;background:var(--card);border:0;border-bottom:1px solid var(--zebra);padding:5px 10px;cursor:pointer;color:var(--ink);
  font:15px/1.6 "Noto Naskh Arabic","Traditional Arabic","Amiri","Times New Roman",serif}
-.toc button:hover{background:#f1f6f8}
-.toc button[aria-checked=true]{background:#e3f5f5}
-.toc .box{flex:none;width:16px;height:16px;border:2px solid var(--steel);border-radius:2px;background:#fff;align-self:center;position:relative}
-.toc button[aria-checked=true] .box{background:var(--tealD);border-color:var(--tealD)}
-.toc button[aria-checked=true] .box::after{content:"";position:absolute;left:4px;top:0;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.toc button:hover{background:var(--hover)}
+.toc button[aria-checked=true]{background:var(--sel)}
+.toc .box{flex:none;width:16px;height:16px;border:2px solid var(--lineS);border-radius:2px;background:var(--card);align-self:center;position:relative}
+.toc button[aria-checked=true] .box{background:var(--link);border-color:var(--link)}
+.toc button[aria-checked=true] .box::after{content:"";position:absolute;left:4px;top:0;width:4px;height:8px;border:solid var(--card);border-width:0 2px 2px 0;transform:rotate(45deg)}
 .subj{font-size:13.5px;margin-top:3px}
 .cats{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .cats label{margin:3px 0}
 .dash{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.dash>div{border:1px solid var(--mist);padding:6px 10px;background:#fbfcfd}
-.dash span{display:block;font-size:12px;color:var(--orange);font-weight:600}
+.dash>div{border:1px solid var(--line);padding:6px 10px;background:var(--card2)}
+.dash span{display:block;font-size:12px;color:var(--lbl);font-weight:600}
 .dash b{display:block;font-size:18px}
 .dash i{display:block;font-style:normal;font-size:12px;color:var(--muted)}
 .toc{user-select:none}
-.tvh{position:sticky;top:0;z-index:1;background:var(--mist);color:var(--slate);font:700 12.5px "Segoe UI",Tahoma,sans-serif;padding:4px 10px;display:flex;justify-content:space-between}
-.tvh span{background:var(--slate);color:#fff;border-radius:9px;padding:0 7px;font-size:11.5px}
-.tvh.loading{background:#fff6e5;color:#8a5a12}
+.tvh{position:sticky;top:0;z-index:1;background:var(--soft);color:var(--ink);font:700 12.5px "Segoe UI",Tahoma,sans-serif;padding:4px 10px;display:flex;justify-content:space-between}
+.tvh span{background:var(--btnP);color:var(--btnPFg);border-radius:9px;padding:0 7px;font-size:11.5px}
+.tvh.loading{background:var(--warnBg);color:var(--warn)}
 section.fold>h3.foldh{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
 section.fold>h3 .ft{flex:none}
-section.fold>h3 .sum{flex:1;min-width:0;font-weight:400;font-size:12.5px;color:#eef3f7;opacity:.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+section.fold>h3 .sum{flex:1;min-width:0;font-weight:400;font-size:12.5px;color:var(--sumFg);opacity:.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 section.fold>h3 .chev{flex:none;transition:transform .15s}
 section.fold.closed>h3 .chev{transform:rotate(90deg)}
 section.fold.closed>.in{display:none}
 section.fold:not(.closed)>h3 .sum{visibility:hidden}
-.qh{background:var(--mist);color:var(--slate);font:700 13px "Segoe UI",Tahoma,sans-serif;padding:6px 12px;display:flex;justify-content:space-between;align-items:center}
-.qh span{background:var(--slate);color:#fff;border-radius:9px;padding:0 8px;font-size:11.5px}
-.job.run{background:#f2fbfb;border-right:4px solid var(--teal)}
-.toast{display:flex;gap:8px;align-items:flex-start;background:#fff;color:var(--ink);border-right:5px solid var(--teal);padding:8px 10px;margin:0 0 8px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.35);animation:tin .2s ease-out}
+.qh{background:var(--soft);color:var(--ink);font:700 13px "Segoe UI",Tahoma,sans-serif;padding:6px 12px;display:flex;justify-content:space-between;align-items:center}
+.qh span{background:var(--btnP);color:var(--btnPFg);border-radius:9px;padding:0 8px;font-size:11.5px}
+.job.run{background:var(--sel);border-right:4px solid var(--accent)}
+.toast{display:flex;gap:8px;align-items:flex-start;background:var(--card);color:var(--ink);border-right:5px solid var(--accent);padding:8px 10px;margin:0 0 8px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.35);animation:tin .2s ease-out}
 .toast[hidden]{display:none}
-.toast.ok{border-right-color:#2e9b57}.toast.err{border-right-color:var(--red)}.toast.warn{border-right-color:var(--orange)}.toast.info{border-right-color:var(--teal)}
+.toast.ok{border-right-color:var(--okS)}.toast.err{border-right-color:var(--red)}.toast.warn{border-right-color:var(--orange)}.toast.info{border-right-color:var(--accent)}
 .toast .tx{flex:1;min-width:0;word-break:break-word}
-.toast .btn{background:#fff;color:var(--slate);border-color:var(--steelL);flex:none}
-.toast .btn:hover{border-color:var(--slate);color:var(--slate)}
+.toast .btn{background:var(--card);color:var(--ink);border-color:var(--lineS);flex:none}
+.toast .btn:hover{border-color:var(--link);color:var(--ink)}
 .toast .tclose{background:none;border:0;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:0 2px}
 @keyframes tin{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
-footer .btn.primary.added{background:#2e9b57;border-color:#2e9b57;color:#fff}
+footer .btn.primary.added{background:var(--okS);border-color:var(--okS);color:#fff}
 .count.pulse{animation:pl .9s ease-out 2}
 @keyframes pl{50%{transform:scale(1.45)}}
-.bar.flash>div{background:#2e9b57}
+.bar.flash>div{background:var(--okS)}
 .dlg{position:absolute;inset:0;background:rgba(15,25,35,.55);display:flex;align-items:center;justify-content:center;z-index:5;padding:20px}
 .dlg[hidden]{display:none}
-.dbox{background:#fff;max-width:380px;width:100%;border-top:4px solid var(--orange);padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.dbox{background:var(--card);color:var(--ink);max-width:380px;width:100%;border-top:4px solid var(--orange);padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
 .dtx{white-space:pre-line;font-size:14px;margin-bottom:12px}
 .dbox .btn.primary.danger{background:var(--red);border-color:var(--red)}
 @media (prefers-reduced-motion:reduce){.toast,.count.pulse{animation:none}}
 .toc button .t{flex:1}
 .toc button .pg{font:12px "Segoe UI",Tahoma,sans-serif;color:var(--muted);white-space:nowrap}
 .tocsel{margin-top:8px;font-size:13px}
-.mini{height:5px;background:var(--mist);margin-top:5px}
-.mini>div{height:100%;background:var(--teal)}
+.mini{height:5px;background:var(--soft);margin-top:5px}
+.mini>div{height:100%;background:var(--accent)}
 .log{font:12.5px/1.7 Consolas,"Courier New",monospace;white-space:pre-wrap;margin:0;max-height:40vh;overflow:auto;direction:rtl}
-.log .e{color:var(--red)} .log .s{color:#1e6b3a}
-.hist{padding:9px 12px;border-bottom:1px solid var(--mist)}
+.log .e{color:var(--red)} .log .s{color:var(--ok)}
+.hist{padding:9px 12px;border-bottom:1px solid var(--line)}
 .hist:last-child{border-bottom:0}
 .hist.flash{animation:fl 1.6s ease-out}
-@keyframes fl{from{background:#fff1c9}to{background:#fff}}
+@keyframes fl{from{background:var(--flash)}to{background:var(--card)}}
 .hist .t{font:700 16px/1.4 "Noto Naskh Arabic","Traditional Arabic","Amiri",serif}
 .hist .m{font-size:12.5px;color:var(--muted)}
 .hist .f{font-size:12.5px;margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.hist .f code{background:var(--mist);padding:1px 6px;unicode-bidi:plaintext;font-family:inherit}
+.hist .f code{background:var(--soft);padding:1px 6px;unicode-bidi:plaintext;font-family:inherit}
 .results{max-height:52vh;overflow:auto}
-.res{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-bottom:1px solid var(--mist)}
+.res{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-bottom:1px solid var(--line)}
 .res:last-child{border-bottom:0}
 .res .info{flex:1;min-width:0}
 .res .t{font:700 16px/1.4 "Noto Naskh Arabic","Traditional Arabic","Amiri",serif;color:var(--ink)}
 .res .m{font-size:12px;color:var(--muted)}
-.res a{color:var(--tealD);font-size:12.5px}
-.badge{font-size:11.5px;font-weight:700;color:#1e6b3a;background:#d8f0e0;padding:0 6px;border:0;cursor:pointer;font-family:inherit}
+.res a{color:var(--link);font-size:12.5px}
+.badge{font-size:11.5px;font-weight:700;color:var(--ok);background:var(--okBg);padding:0 6px;border:0;cursor:pointer;font-family:inherit}
 .stat{font-size:12.5px;color:var(--muted);margin-top:6px}
-.pill{position:fixed;bottom:18px;left:18px;display:flex;align-items:center;gap:8px;background:var(--slate);color:#fff;border:2px solid var(--teal);border-radius:24px;padding:5px 14px 5px 6px;font:700 14px "Segoe UI",Tahoma,sans-serif;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.3);direction:rtl}
+.pill{position:fixed;bottom:18px;left:18px;display:flex;align-items:center;gap:8px;background:var(--chrome);color:var(--chromeFg);border:2px solid var(--accent);border-radius:24px;padding:5px 14px 5px 6px;font:700 14px "Segoe UI",Tahoma,sans-serif;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.3);direction:rtl}
 .pill svg{width:28px;height:28px}
 .pill[hidden]{display:none}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px}
@@ -653,7 +731,7 @@ root.innerHTML = `<style>${CSS}</style>
    <section><h3>قائمة الانتظار</h3><div class="in" style="padding:0">
     <div id="qList"></div>
    </div></section>
-   <div class="row"><button class="btn small" id="qRun" style="background:#fff">تشغيل القائمة</button><button class="btn small" id="qClear" style="background:#fff">إزالة المنتهية</button></div>
+   <div class="row"><button class="btn small" id="qRun" style="background:var(--card)">تشغيل القائمة</button><button class="btn small" id="qClear" style="background:var(--card)">إزالة المنتهية</button></div>
   </div>
 
    <div data-pane="cat" hidden>
@@ -693,8 +771,8 @@ root.innerHTML = `<style>${CSS}</style>
     <div id="libDash"></div>
    </div></section>
     <section><h3>فهرس المكتبة</h3><div class="in">
-     <p class="hint" style="margin:0 0 8px">يُجلب الفهرس من «قائمة الكتب» في الموقع نفسه (نحو 140 صفحة، كل المجلدات بأقسامها وعدد صفحاتها) ويُحفظ في المتصفح، ويُقارَن عددها بالعدد الذي يذكره الموقع. أجزاء الكتاب الواحد (العنوان والمؤلف والناشر نفسها) تُجمع كتاباً واحداً. حدّثه متى شئت ليظهر ما أُضيف إلى المكتبة.</p>
-     <div class="row"><button class="btn primary" id="catFetch" disabled title="قريباً">جلب الفهرس من الموقع (قريباً)</button><span class="hint" id="catInfo"></span></div>
+     <p class="hint" style="margin:0 0 8px">يُجلب الفهرس من «قائمة الكتب» في الموقع نفسه (نحو 140 صفحة، 30 كتاباً في كل صفحة، بأقسامها وعدد صفحاتها) ويُحفظ في المتصفح، ويُقارَن عددها بالعدد الذي يذكره الموقع. أجزاء الكتاب الواحد (العنوان والمؤلف والناشر نفسها) تُجمع كتاباً واحداً. حدّثه متى شئت ليظهر ما أُضيف إلى المكتبة.</p>
+     <div class="row"><button class="btn primary" id="catFetch">جلب الفهرس من الموقع</button><span class="hint" id="catInfo"></span></div>
      <details><summary>تصدير</summary>
       <div class="row" style="margin:6px 0"><button class="btn small" id="expCsv">تصدير CSV</button><button class="btn small" id="expJson">تصدير JSON</button></div>
      </details>
@@ -987,24 +1065,30 @@ $('#rFrom').onchange = () => { if (state.book && state.rangeFrom >= 1) loadPrevi
 
 /* ───────── book index (فهرس الكتاب) ───────── */
 const pick = (o, ks) => { for (const k of ks) if (o[k] != null && o[k] !== '') return o[k]; return null; };
+/* the site's index is a flat list { title, page, start, end, isBase }: an entry opens its «page»; «isBase» entries are
+   section headings, and the entries after one belong to it (the reader draws them that way). Other shapes are read too. */
 function tocEntries(list, vol) {
-  const out = [], flat = [];
+  const out = [], plain = h => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  const flat = Array.isArray(list) && list.every(it => it && typeof it === 'object' && !pick(it, ['children', 'sub', 'items', 'childs']));
+  if (flat) {
+    const bases = list.some(it => it.isBase);
+    let inBase = false;
+    for (const it of list) {
+      const t = plain(pick(it, ['title', 'name', 'text', 'label'])), page = +toLatin(pick(it, ['page', 'page_number', 'pageNumber', 'start']) || 0);
+      if (it.isBase) inBase = true;
+      const lv = it.isBase || !bases ? 1 : inBase ? 2 : 1;
+      if (t && page > 0) out.push({ t, vol, page, pl: '', lv });
+    }
+    return out;
+  }
   const walk = (items, lv) => (items || []).forEach(it => {
     if (!it || typeof it !== 'object') return;
-    flat.push(it);
-    const t = String(pick(it, ['title', 'name', 'text', 'label', 'subject']) || '').replace(/\s+/g, ' ').trim();
-    const page = +toLatin(pick(it, ['page', 'page_number', 'pageNumber', 'page_id', 'number', 'start']) || 0);
-    const lvl = +(pick(it, ['level', 'depth', 'indent']) || 0);
-    if (t && page > 0) out.push({ t, vol, page, pl: '', lv: lvl > 0 ? lvl : lv, _id: it.id, _parent: pick(it, ['parent_id', 'parent', 'pid']) });
-    walk(pick(it, ['children', 'sub', 'items', 'indexes', 'childs']), lv + 1);
+    const t = plain(pick(it, ['title', 'name', 'text', 'label'])), page = +toLatin(pick(it, ['page', 'page_number', 'pageNumber', 'start']) || 0);
+    if (t && page > 0) out.push({ t, vol, page, pl: '', lv });
+    walk(pick(it, ['children', 'sub', 'items', 'childs']), lv + 1);
   });
   walk(list, 1);
-  /* a flat list with parent links: depth from the chain of parents */
-  if (out.length && out.every(e => e.lv === 1) && out.some(e => e._parent)) {
-    const by = new Map(out.map(e => [String(e._id), e]));
-    for (const e of out) { let d = 1, p = e._parent, guard = 0; while (p && by.has(String(p)) && guard++ < 20) { d++; p = by.get(String(p))._parent; } e.lv = d; }
-  }
-  return out.map(({ _id, _parent, ...e }) => e);
+  return out;
 }
 async function loadToc(id, vol) {
   const key = id + '|' + vol;
@@ -1850,9 +1934,8 @@ function renderCatInfo() {
 }
 function setCrawling(on) {
   state.crawling = on;
-  $('#catFetch').textContent = CATALOG_READY ? (on ? 'إيقاف' : (Object.keys(CAT.works).length ? 'تحديث الفهرس من الموقع' : 'جلب الفهرس من الموقع')) : 'جلب الفهرس من الموقع (قريباً)';
+  $('#catFetch').textContent = on ? 'إيقاف' : (Object.keys(CAT.works).length ? 'تحديث الفهرس من الموقع' : 'جلب الفهرس من الموقع');
 }
-const CATALOG_READY = false;      // the list pages' source is not confirmed yet
 /* the list pages carry each book's record ({ item: {id, title, part, pages, author, publisher, category} }) */
 function listItems(rows) {
   const out = [];
@@ -1870,26 +1953,38 @@ function listItems(rows) {
   }
   return out;
 }
+/* one page of «قائمة الكتب», asked for the way the site's own list asks for it (30 books per page) */
 async function listPage(n) {
-  const r = await getRaw(`${SITE}/category?page=${n}`, { credentials: 'same-origin' }, 6);
-  if (!r) return { items: [], html: '' };
-  const html = UTF8.decode(r.u8), rows = rscFromHtml(html);
-  return { items: listItems(rows).map(x => rscResolve(rows, x)), html };
+  const tree = '["",{"children":["(sections)",{"children":["category",{"children":["__PAGE__",{},null,"refetch",false]},null,null,false]},null,null,false]},null,null,true]';
+  const enc = encodeURIComponent(tree), h = rscHash(['0', '0', enc, '/category'].join(','));
+  const r = await getRaw(`${SITE}/category?page=${n}&_rsc=${h}`, { credentials: 'same-origin', headers: { 'RSC': '1', 'Next-Router-State-Tree': enc, 'Next-Url': '/category' } }, 6);
+  if (!r) return { items: [] };
+  const rows = /x-component/.test(r.ct) ? rscRows(r.u8) : rscFromHtml(UTF8.decode(r.u8));
+  return { items: listItems(rows).map(x => rscResolve(rows, x)) };
+}
+/* how many books the site says it has, and how many list pages (from the list's first page as a browser sees it) */
+async function listSize() {
+  const r = await getRaw(`${SITE}/category`, { credentials: 'same-origin' }, 4);
+  if (!r) return { total: 0, last: 0 };
+  const html = UTF8.decode(r.u8);
+  let last = 0; for (const m of html.matchAll(/category\?page=(\d+)/g)) last = Math.max(last, +m[1]);
+  const tm = html.match(/\\"children\\":\\"([٠-٩0-9,،]+)\\"\}\],\\"\s*كتاب/) || html.match(/<strong[^>]*>([٠-٩0-9,،]+)<\/strong>\s*كتاب/);
+  return { total: tm ? +toLatin(tm[1]).replace(/[,،]/g, '') : 0, last };
 }
 async function fetchCatalog() {
-  if (!CATALOG_READY) { $('#catStat').textContent = 'فهرس مكتبة رافد لم يُفعَّل بعد: صفحات «قائمة الكتب» تملأ قائمتها بعد فتحها، ويلزم تسجيل من تلك الصفحة لمعرفة مصدرها. افتح أي كتاب برابطه أو رقمه في تبويب «الاستخراج».'; return; }
   if (state.crawling) { state.stopCrawl = true; return; }
   state.stopCrawl = false; setCrawling(true);
   const recs = new Map(); let last = 1, total = 0;
   log('بدء جلب فهرس المكتبة من الموقع…');
   try {
+    const size = await listSize();
+    total = size.total; last = size.last || 1;
     const first = await listPage(1);
     first.items.forEach(x => recs.set(String(x.id), volRec(x)));
-    for (const m of first.html.matchAll(/category\?page=(\d+)/g)) last = Math.max(last, +m[1]);
-    const tm = first.html.match(/"children":"([٠-٩0-9,،]+)"\}\],"\s*كتاب/) || first.html.match(/\\"children\\":\\"([٠-٩0-9,،]+)\\"\}\],\\"\s*كتاب/);
-    total = tm ? +toLatin(tm[1]).replace(/[,،]/g, '') : 0;
+    if (!size.last && first.items.length) last = total ? Math.ceil(total / first.items.length) : 1;
     const todo = []; for (let n = 2; n <= last; n++) todo.push(n);
     const failed = []; let done = 1;
+    if (!first.items.length) failed.push(1);
     const one = async n => {
       try { const r = await listPage(n); r.items.forEach(x => recs.set(String(x.id), volRec(x))); if (!r.items.length) failed.push(n); }
       catch (e) { failed.push(n); }
@@ -1904,6 +1999,9 @@ async function fetchCatalog() {
       await sleep(2000 * round);
       const again = failed.splice(0);
       for (const n of again) { if (state.stopCrawl) break; await one(n); }
+    }
+    for (let n = last + 1; !state.stopCrawl && (!total || recs.size < total) && n <= last + 20; n++) {   // the site grew since its count was read
+      const r = await listPage(n); if (!r.items.length) break; r.items.forEach(x => recs.set(String(x.id), volRec(x)));
     }
     if (state.stopCrawl) { log('أُوقف جلب الفهرس، وبقي الفهرس السابق كما هو.'); status('أُوقف جلب الفهرس.'); return; }
     if (!recs.size) throw new Error('لم يصل شيء من الموقع');
