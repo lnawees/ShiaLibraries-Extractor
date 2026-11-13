@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '3.6.0'; } })();
+const VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '3.6.1'; } })();
 const APP = 'مستخرج النصوص (مكتبة أهل البيت)';
 
 /* ───────── single instance / upgrade over an older version ───────── */
@@ -231,7 +231,7 @@ function single(e) {                      // one block, as the reader draws it
     case 'heading': return e.c.some(x => x.k === 'heading') ? e.c.map(single).join('\n') : inlineText(e.c, false);
     case 'poem': return inlineText(e.c, false);
     case 'ref': return inlineText(e.c, true);
-    case 'image': return e.v.caption || '';
+    case 'image': return e.v.url || e.v.caption ? `[صورة${e.v.caption ? ': ' + e.v.caption : ''}]` : '';
     case 'horizontal_line': case 'line_break': return '';
     case 'table': return e.c.map(row => row.k === 'table_row' ? row.c.map(single).join(' | ') : single(row)).join('\n');
     default: return e.c.map(single).join(' ');      // paragraph, remark, footnote, highlight, …
@@ -257,23 +257,34 @@ function groups(top) {                    // consecutive inline pieces make one 
   return out;
 }
 const tidy = t => t.split('\n').map(l => l.replace(/[ \t\u00a0]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+/* RV: version of the page-text layout; pages saved by an older version are fetched again */
+const RV = 2;
+/* how much the page really carries, before any layout (text characters, plus images) */
+function contentChars(n) { let k = 0; const w = x => { if (x.k === 'text') k += (x.v.text || '').trim().length; else if (x.k === 'image' && (x.v.url || x.v.caption)) k++; x.c.forEach(w); }; w(n); return k; }
+/* k: 'text' — has text; 'blank' — the site has this page and it carries nothing; 'broken' — it carries text that was not read */
 function pageText(page) {
   const rem = [], foot = [];
-  const strip = n => {                   // pull every remark and footnote out of the tree, wherever it is
+  const strip = (n, inRem) => {          // pull every remark and footnote out of the tree, wherever it is (footnotes inside «شرح» too)
     const c = [];
-    for (const ch of n.c) { if (ch.k === 'remark') rem.push(ch); else if (ch.k === 'footnote') foot.push(ch); else c.push(strip(ch)); }
+    for (const ch of n.c) {
+      if (ch.k === 'footnote') foot.push(ch);
+      else if (ch.k === 'remark' && !inRem) rem.push(strip(ch, true));
+      else c.push(strip(ch, inRem));
+    }
     return Object.assign({}, n, { c });
   };
-  const top = [];
+  const top = []; let chars = 0;
   for (const n0 of page.contents || []) {
-    const n = prepNode(n0);
-    if (n.k === 'remark') rem.push(n); else if (n.k === 'footnote') foot.push(n); else top.push(strip(n));
+    const n = prepNode(n0); chars += contentChars(n);
+    if (n.k === 'remark') rem.push(strip(n, true)); else if (n.k === 'footnote') foot.push(n); else top.push(strip(n, false));
   }
-  return { b: tidy(groups(top).join('\n')), r: tidy(rem.map(single).join('\n')), f: tidy(foot.map(single).join('\n')), l: page.label || '' };
+  const out = { b: tidy(groups(top).join('\n')), r: tidy(rem.map(single).join('\n')), f: tidy(foot.map(single).join('\n')), l: page.label || '', rv: RV };
+  out.k = out.b || out.r || out.f ? 'text' : chars ? 'broken' : 'blank';
+  return out;
 }
 function ocrText(page) {
   const b = (page.blocks || []).map(bl => (bl.lines || []).map(ln => (ln.tokens || []).map(t => t.text || '').join(' ')).join('\n')).join('\n\n');
-  return { b: tidy(b), r: '', f: '', l: page.label || '' };
+  return { b: tidy(b), r: '', f: '', l: page.label || '', rv: RV, k: tidy(b) ? 'text' : 'blank' };
 }
 
 /* ───────── network: the site's own gRPC-web service ───────── */
@@ -354,6 +365,7 @@ const volRec = bk => ({
   a: authorOf(bk), p: (bk.publisher && bk.publisher.name) || '', c: (bk.categories || []).map(c => c.name).filter(Boolean),
   src: bk.source || 1, pdf: (bk.attachments || []).some(x => x.context === 2),
 });
+const goodRec = r => !!r && !r.e && r.rv === RV && (r.k === 'text' || (r.k === 'blank' && r.ok === 1));
 const workKey = r => `${norm(r.t)}|${norm(r.a)}|${norm(r.p)}`;
 /* volumes of one work → the tool's book object (labels are unique; the smallest number is the book's number) */
 function makeWork(recs) {
@@ -420,7 +432,8 @@ const fill = (tpl, v) => String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => (v[k]
 function formatPage(vol, page, rec, o, label) {
   const parts = [];
   if (o.markers) parts.push(fill(o.markerTpl, { vol, page: (rec && rec.l) || label || page, n: page }));
-  if (!rec) parts.push('[تعذّر جلب هذه الصفحة]');
+  if (!rec || rec.e || rec.k === 'broken') parts.push('[تعذّر جلب هذه الصفحة — الملف ناقص]');
+  else if (rec.k === 'blank') parts.push('[صفحة فارغة في الأصل]');
   else {
     const b = procBody(rec.b || '', o);
     if (b) parts.push(b);
@@ -794,7 +807,7 @@ root.innerHTML = `<style>${CSS}</style>
       <label><input type="checkbox" data-libk="skipLog"> تخطي الكتب الموجودة في السجل</label>
       <label>أقصى طلبات متزامنة <input type="number" data-libk="maxPar" min="1" max="24"></label></div>
     </div>
-    <p class="hint">يُستعمل «تنسيق النص» من إعدادات الاستخراج. كل كتاب يُكتب في المجلد فور اكتماله، ويحفظ ملف library-progress.csv حالة كل كتاب، فيمكن الإيقاف والمتابعة ولو بعد أيام.</p>
+    <p class="hint">يُستعمل «تنسيق النص» من إعدادات الاستخراج. لا يُكتب كتاب إلا كاملاً (كل صفحة بنصها أو فارغة في الأصل)، والناقص يُعاد تلقائياً مرة ثم يبقى في «إعادة المحاولة». كل كتاب يُكتب في المجلد فور اكتماله، ويحفظ ملف library-progress.csv حالة كل كتاب، فيمكن الإيقاف والمتابعة ولو بعد أيام.</p>
     <div class="row" style="margin-top:6px"><button class="btn small" id="libPick">اختيار مجلد الحفظ…</button><span class="hint" id="libDirName"></span></div>
     <div class="msg" id="libSum"></div>
     <div class="row" style="margin-top:8px"><button class="btn" id="libSpeed">اختبار السرعة</button><button class="btn primary" id="libStart">ابدأ تنزيل المكتبة</button>
@@ -1388,7 +1401,7 @@ function jobRow(j, kind, pos, nWait) {
   const when = kind === 'fin' && j.ended ? `${j.ended.slice(0, 10)} ${new Date(j.ended).toLocaleTimeString('en-GB').slice(0, 5)}. ` : '';
   const eta = kind === 'run' && j.eta ? `المتبقي ${j.eta}. ` : '';
   return `<div class="job ${kind}"><div><span class="chip ${j.status}">${kind === 'wait' ? (pos === 0 ? 'التالي' : 'رقم ' + (pos + 1)) : STATUS_TXT[j.status]}</span><span class="t">${esc(j.book.title)}</span></div>
-   <div class="m">${esc(j.book.author)}. ${esc(j.desc)}. ${j.total ? `${j.done} / ${j.total} صفحة. ` : ''}${eta}${j.failed && j.failed.length ? `فشلت ${j.failed.length} صفحة. ` : ''}${when}${j.error ? esc(j.error) : ''}</div>
+   <div class="m">${esc(j.book.author)}. ${esc(j.desc)}. ${j.total ? `${j.done} / ${j.total} صفحة. ` : ''}${eta}${j.failed && j.failed.length ? `ناقص ${pagesTxt(j.failed.length)}. ` : ''}${when}${j.error ? esc(j.error) : ''}</div>
    <div class="m">${esc(fnd(capName(j.name, 100) + '.txt'))}${j.dest === 'folder' ? ` ← مجلد ${esc(j.dirName || '')}` : ' ← التنزيلات'}</div>${prog}
    <div class="row">${btns}</div></div>`;
 }
@@ -1560,6 +1573,13 @@ async function runJob(job) {
       await Promise.all(Array.from({ length: Math.min(vols.length, Math.max(1, o.workers)) }, w));
       vols.forEach(v => ranges[v] && plan.push({ vol: v, from: ranges[v][0], to: ranges[v][1] }));
     }
+    /* the site's own list of a volume's pages is the measure of «all pages» (cross-checked with its page count) */
+    if (job.spec.scope === 'all' || job.spec.scope === 'vols') for (const p of plan) {
+      try {
+        const L = await getLabels(vidOf(b, p.vol)), metaN = L.length ? L.length - 1 : 0;
+        if (metaN && metaN !== p.to) { log(`الجزء ${p.vol}: عدد الصفحات في بيانات الكتاب ${p.to}، وفي قائمة صفحاته ${metaN}؛ اعتُمد الأكبر.`, 'e'); p.to = Math.max(p.to, metaN); }
+      } catch (e) { log(`الجزء ${p.vol}: تعذّرت قراءة قائمة الصفحات (${e.message})، فاعتُمد عدد الصفحات في بيانات الكتاب.`, 'e'); }
+    }
     job.plan = plan;
     if ((o.split === 'perSubjAuto' && (job.spec.scope === 'all' || job.spec.scope === 'vols')) || (o.subjMarks && job.spec.scope !== 'subjects')) {
       status(`<b>${esc(b.title)}</b>: جارٍ قراءة فهارس الأجزاء…`, 0);
@@ -1574,7 +1594,7 @@ async function runJob(job) {
     for (const [k, vp] of need) {
       if (!cachedBy[vp[0]]) cachedBy[vp[0]] = await IDB.prefix('pages', `${b.id}|${vp[0]}|`);
       const rec = cachedBy[vp[0]].get(k);
-      if (!rec || rec.e) todo.push(vp);                 // pages saved empty earlier are fetched again
+      if (!goodRec(rec)) todo.push(vp);                 // anything not fully confirmed is asked for again
     }
     job.done = job.total - todo.length;
     job.fromCache = job.done;
@@ -1605,7 +1625,7 @@ async function runJob(job) {
           for (const pg of pages) {
             const rec = got.get(pg);
             if (rec) { put.push([pageKey(b.id, v, pg), rec]); if (rec.l) (LABELS[vid] = LABELS[vid] || [])[pg] = rec.l; }
-            else { put.push([pageKey(b.id, v, pg), { b: '', r: '', f: '', e: 1 }]); job.emptyNow++; log(`الجزء ${v} ص ${pg} (في الموقع): لم يُرجعها الموقع`); }
+            else { put.push([pageKey(b.id, v, pg), { b: '', r: '', f: '', e: 1 }]); job.emptyNow++; }
           }
           await IDB.setMany('pages', put);
           for (let k = 0; k < pages.length; k++) { job.done++; job.fetchedNow++; meter.tick(); }
@@ -1615,6 +1635,36 @@ async function runJob(job) {
       }
     };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(8, o.workers, chunks.length || 1)) }, worker));
+    /* verification: every page must be text, or blank in the source — and a blank page counts only after
+       the site gives it blank a second time when asked for on its own. Pages that did not come are asked for again */
+    const check = async () => {
+      const recs = {}, miss = [], blank = [], broken = [];
+      for (const p of plan) if (!recs[p.vol]) recs[p.vol] = await IDB.prefix('pages', `${b.id}|${p.vol}|`);
+      for (const [k, [v, pg]] of need) {
+        const r = recs[v].get(k);
+        if (goodRec(r)) continue;
+        if (r && !r.e && r.rv === RV && r.k === 'blank') blank.push([v, pg]); else { miss.push([v, pg]); if (r && r.k === 'broken') broken.push([v, pg]); }
+      }
+      return { miss, blank, broken };
+    };
+    let chk = cancelled() ? null : await check();
+    for (let round = 1; chk && (chk.miss.length || chk.blank.length) && round <= 4 && !cancelled(); round++) {
+      const parts = [chk.miss.length ? `إعادة طلب ${pagesTxt(chk.miss.length)} لم تصل` : '', chk.blank.length ? `تأكيد ${pagesTxt(chk.blank.length)} وصلت فارغة` : ''].filter(Boolean).join('، و');
+      status(`<b>${esc(b.title)}</b>: التحقق من اكتمال الكتاب — ${parts} (الجولة ${round})…`, 100);
+      if (round > 1) await sleep(3000 * round);
+      for (const [v, pg] of chk.miss.concat(chk.blank)) {
+        if (cancelled()) break;
+        const vid = vidOf(b, v), k = pageKey(b.id, v, pg);
+        try {
+          const rec = (await fetchPages(vid, [pg], o.retries)).get(pg);
+          if (rec && rec.k === 'blank') rec.ok = 1;
+          if (rec && rec.k !== 'broken') { await IDB.set('pages', k, rec); if (rec.l) (LABELS[vid] = LABELS[vid] || [])[pg] = rec.l; }
+          else if (rec) log(`الجزء ${v} ص ${plab(vid, pg)}: وصلت الصفحة لكن نصّها لم يُقرأ (احفظ بياناتها من المعاينة وأرسلها لفحصها).`, 'e');
+        } catch (e) { log(`✗ الجزء ${v} ص ${plab(vid, pg)}: ${e.message}`, 'e'); }
+        if (o.delayMs) await sleep(o.delayMs);
+      }
+      chk = await check();
+    }
     if (cancelled()) {
       if (state.preempt === job.jid) {                  // «ابدأه الآن» on another book: come back right after it
         state.preempt = null; job.status = 'waiting'; job.eta = '';
@@ -1624,10 +1674,13 @@ async function runJob(job) {
       } else { job.status = 'cancelled'; job.ended = new Date().toISOString(); log(`أُلغي: ${b.title}. ما جُلب محفوظ.`); }
       return;
     }
+    job.failed = chk.miss.concat(chk.blank);
     if (job.failed.length) {
       job.status = 'incomplete'; job.ended = new Date().toISOString();
-      log(`${b.title}: فشلت ${job.failed.length} صفحة. أعد المحاولة من قائمة الانتظار.`, 'e');
-      toast(`<b>${esc(b.title)}</b>: بقيت ${pagesTxt(job.failed.length)} لم تُجلب. أعد المحاولة من قائمة الانتظار أو احفظ رغم النقص.`, 'err', { label: 'قائمة الانتظار', fn: () => showTab('q') });
+      const list = missList(b, job.failed);
+      job.error = `ناقص ${pagesTxt(job.failed.length)}: ${list}`;
+      log(`${b.title}: لم يكتمل — بعد ${times(4)} من إعادة الطلب بقيت ${pagesTxt(job.failed.length)} لم يُرجعها الموقع: ${list}. لم يُحفظ الملف.`, 'e');
+      toast(`<b>${esc(b.title)}</b>: <b>لم يكتمل</b>، فلم يُحفظ. بقيت ${pagesTxt(job.failed.length)} لم يُرجعها الموقع (${esc(list)}). «إعادة المحاولة» في قائمة الانتظار تطلبها وحدها، أو «احفظ رغم النقص» فيُحفظ باسم يوضح أنه ناقص.`, 'err', { label: 'قائمة الانتظار', fn: () => showTab('q') }, 20000);
       return;
     }
     await finishJob(job, false);
@@ -1638,6 +1691,33 @@ async function runJob(job) {
   } finally { state.lastStatus = job.status; saveQueue(); renderQueue(); if (state.book && state.book.id === b.id) updateCacheInfo(); }
 }
 
+function missList(b, L) {
+  const by = {};
+  L.forEach(([v, pg]) => (by[v] = by[v] || []).push(pg));
+  const multi = b.volumes.length > 1;
+  return Object.entries(by).map(([v, a]) => {
+    a.sort((x, y) => x - y);
+    const vid = vidOf(b, v), runs = [];
+    for (const n of a) { const r = runs[runs.length - 1]; if (r && n === r[1] + 1) r[1] = n; else runs.push([n, n]); }
+    const t = runs.map(([x, y]) => x === y ? plab(vid, x) : `${plab(vid, x)}-${plab(vid, y)}`);
+    return (multi ? `ج${v}: ` : '') + 'ص ' + (t.length > 25 ? t.slice(0, 25).join('، ') + ` … (${a.length})` : t.join('، '));
+  }).join(' — ');
+}
+/* the state of every page of the plan: text, blank in the source, or missing */
+async function completeness(bookId, P, recsIn) {
+  const c = { total: 0, text: 0, blank: [], miss: [] };
+  for (const p of P) {
+    const recs = recsIn || await IDB.prefix('pages', `${bookId}|${p.vol}|`);
+    for (let pg = p.from; pg <= p.to; pg++) {
+      const r = recs.get(pageKey(bookId, p.vol, pg)); c.total++;
+      if (goodRec(r)) { if (r.k === 'blank') c.blank.push([p.vol, pg]); else c.text++; } else c.miss.push([p.vol, pg]);
+    }
+  }
+  return c;
+}
+const compLine = (b, c) => c.miss.length
+  ? `تنبيه: هذا الملف ناقص — ينقصه ${pagesTxt(c.miss.length)} من ${c.total}: ${missList(b, c.miss)}\n`
+  : `اكتمال الاستخراج: ${c.total} / ${c.total} صفحة${c.blank.length ? `، منها ${pagesTxt(c.blank.length)} فارغة في الأصل (${missList(b, c.blank)})` : ''}\n`;
 async function buildVolumeText(bookId, p, o, footTitle, recsIn, marks) {
   const recs = recsIn || await IDB.prefix('pages', `${bookId}|${p.vol}|`);
   const vid = vidOf(WORKS[bookId] || {}, p.vol);
@@ -1646,7 +1726,7 @@ async function buildVolumeText(bookId, p, o, footTitle, recsIn, marks) {
   let empty = 0;
   for (let pg = p.from; pg <= p.to; pg++) {
     const rec = recs.get(pageKey(bookId, p.vol, pg));
-    if (!rec || rec.e || (!rec.b && !rec.f)) empty++;
+    if (!goodRec(rec)) empty++;
     const hs = marks && marks.get(pg);
     out.push((hs ? hs.map(h => h.lv > 1 ? `##### ${cleanHead(h.t)} #####` : `########## ${cleanHead(h.t)} ##########`).join('\n') + '\n' : '') + formatPage(p.vol, pg, rec, o, plab(vid, pg)));
     if (o.footMode === 'volume' && rec && rec.f) foots.push(`(ص ${rec.l || plab(vid, pg)})\n` + procFoot(rec.f, o));
@@ -1655,7 +1735,7 @@ async function buildVolumeText(bookId, p, o, footTitle, recsIn, marks) {
   if (foots.length) text += `${sep}===== ${footTitle || 'هوامش الجزء ' + p.vol} =====\n` + foots.join(sep);
   return { text, empty };
 }
-const headerText = (b, o, desc) => o.header ? `${b.title}\nالمؤلف: ${b.author}\n${b.pub ? `الناشر: ${b.pub}${b.print ? '، ' + b.print : ''}\n` : ''}${desc}\nالمصدر: ${SITE}/books/${vidOf(b, b.volumes[0])}${b.volumes.length > 1 ? ` (أرقام الأجزاء في الموقع: ${b.volumes.map(v => vidOf(b, v)).join('، ')})` : ''}\nتاريخ الاستخراج: ${today()}\n\n` : '';
+const headerText = (b, o, desc, comp = '') => o.header ? `${b.title}\nالمؤلف: ${b.author}\n${b.pub ? `الناشر: ${b.pub}${b.print ? '، ' + b.print : ''}\n` : ''}${desc}\nالمصدر: ${SITE}/books/${vidOf(b, b.volumes[0])}${b.volumes.length > 1 ? ` (أرقام الأجزاء في الموقع: ${b.volumes.map(v => vidOf(b, v)).join('، ')})` : ''}\n${comp}تاريخ الاستخراج: ${today()}\n\n` : '';
 function finalize(txt, o) {
   if (o.eol === 'crlf') txt = txt.replace(/\r?\n/g, '\r\n');
   return (o.bom ? '\uFEFF' : '') + txt + (o.eol === 'crlf' ? '\r\n' : '\n');
@@ -1674,7 +1754,11 @@ async function finishJob(job, partial) {
   status(`<b>${esc(b.title)}</b>: جارٍ تجميع النص وحفظه…`, 100);
   // Windows refuses paths longer than about 260 characters, so names are kept short:
   // the sub-folder carries the book's title, file names are capped, and a very short name is the fallback.
-  const base = capName(job.name, 100);
+  const comp = await completeness(b.id, P);
+  if (comp.miss.length && !partial) { job.status = 'incomplete'; job.failed = comp.miss; job.error = `ناقص ${pagesTxt(comp.miss.length)}`; job.ended = new Date().toISOString(); log(`${b.title}: ظهر نقص عند التجميع (${missList(b, comp.miss)})، فلم يُحفظ.`, 'e'); return; }
+  const NQ = comp.miss.length ? ' (ناقص)' : '';
+  const base = capName(job.name, 92) + NQ;
+  const cl = compLine(b, comp);
   for (const v of new Set(P.map(p => p.vol))) { try { await getLabels(vidOf(b, v)); } catch (e) {} }
   P.forEach(p => withLabels(b, p));
   const rng = p => `الجزء ${p.vol}، الصفحات ${pr(p)}`;
@@ -1689,13 +1773,13 @@ async function finishJob(job, partial) {
     if (o.subjSplit === 'perSubject') {
       for (let k = 0; k < P.length; k++) {
         const p = P[k];
-        files.push([subjFileName(capName(base, 60), p, k, P.length), finalize(headerText(b, o, `الموضوع: ${p.label}\n${rng(p)}`) + await bvt(p, 'هوامش الموضوع'), o), `${b.id} - ${String(k + 1).padStart(2, '0')}.txt`]);
+        files.push([subjFileName(capName(base, 60), p, k, P.length), finalize(headerText(b, o, `الموضوع: ${p.label}\n${rng(p)}`, cl) + await bvt(p, 'هوامش الموضوع'), o), `${b.id} - ${String(k + 1).padStart(2, '0')}.txt`]);
       }
     } else {
       const parts = [];
       for (const p of P) parts.push(`########## ${p.label} ##########\n(${rng(p)})\n\n` + await bvt(p, 'هوامش الموضوع'));
       const desc = P.length === 1 ? `الموضوع: ${P[0].label}\n${rng(P[0])}` : `المواضيع (${P.length}):\n` + P.map((p, k) => `${k + 1}. ${p.label} (${rng(p)})`).join('\n');
-      files.push([base + '.txt', finalize(headerText(b, o, desc) + parts.join(sep2), o), `${b.id} - مواضيع.txt`]);
+      files.push([base + '.txt', finalize(headerText(b, o, desc, cl) + parts.join(sep2), o), `${b.id} - مواضيع.txt`]);
     }
   } else if (o.split === 'perSubjAuto' && job.spec.scope !== 'range') {
     forceSub = true;
@@ -1706,23 +1790,23 @@ async function finishJob(job, partial) {
       const vname = `ج${String(p.vol).padStart(padV, '0')}`, vtag = multi ? vname + ' - ' : '';
       if (!segs) {
         log(`الجزء ${p.vol}: لا فهرس له في الموقع، فحُفظ ملفاً واحداً.`);
-        files.push([multi ? vname + '.txt' : capName(base, 100) + '.txt', finalize(headerText(b, o, `الجزء ${p.vol}`) + await bvt(p, null, true), o), `${b.id} - ${vname}.txt`]);
+        files.push([multi ? vname + '.txt' : capName(base, 100) + '.txt', finalize(headerText(b, o, `الجزء ${p.vol}`, cl) + await bvt(p, null, true), o), `${b.id} - ${vname}.txt`]);
         continue;
       }
       for (let k = 0; k < segs.length; k++) {
         const g = segs[k], nn = String(k + 1).padStart(3, '0');
-        files.push([capName(`${vtag}${nn} - ${g.label}`, 90) + '.txt', finalize(headerText(b, o, subjHeader(g)) + await bvt(g, 'هوامش الموضوع'), o), `${b.id} - ${vtag}${nn}.txt`]);
+        files.push([capName(`${vtag}${nn} - ${g.label}`, 90) + '.txt', finalize(headerText(b, o, subjHeader(g), cl) + await bvt(g, 'هوامش الموضوع'), o), `${b.id} - ${vtag}${nn}.txt`]);
       }
     }
   } else if (o.split === 'perVol' && P.length > 1) {
-    for (const p of P) files.push([capName(capName(base, 90) + fill(o.volSuffix, { vol: p.vol }), 110) + '.txt', finalize(headerText(b, o, descOf(p)) + await bvt(p, null, true), o), `${b.id} - ج${p.vol}.txt`]);
+    for (const p of P) files.push([capName(capName(base, 90) + fill(o.volSuffix, { vol: p.vol }), 110) + '.txt', finalize(headerText(b, o, descOf(p), cl) + await bvt(p, null, true), o), `${b.id} - ج${p.vol}.txt`]);
   } else {
     const parts = [];
     for (const p of P) parts.push(await bvt(p, null, true));
     const desc = P.length === 1 ? descOf(P[0]) : `الأجزاء: ${P.map(p => p.vol).join('، ')}`;
-    files.push([base + '.txt', finalize(headerText(b, o, desc) + parts.join(o.blankLine ? '\n\n' : '\n'), o), `${b.id} - ${P.length === 1 ? 'ج' + P[0].vol : 'نص'}.txt`]);
+    files.push([base + '.txt', finalize(headerText(b, o, desc, cl) + parts.join(o.blankLine ? '\n\n' : '\n'), o), `${b.id} - ${P.length === 1 ? 'ج' + P[0].vol : 'نص'}.txt`]);
   }
-  const subName = o.subfolder || forceSub ? capName(b.title, 60) : null;
+  const subName = o.subfolder || forceSub ? capName(b.title, 60) + (forceSub ? NQ : '') : null;
   let dest = job.dest, dir = null, sub = null;
   if (dest === 'folder') {
     let ok = false;
@@ -1765,7 +1849,7 @@ async function finishJob(job, partial) {
     desc: job.desc + (partial ? ` (ناقص ${job.failed.length} صفحة)` : ''),
     files: saved, where, dl: dls.some(Boolean) ? dls : null, dest: where.includes('folder') ? 'folder' : 'download', sub,
     dirHandle: where.includes('folder') ? job.dirHandle : null, dirName: where.includes('folder') ? job.dirHandle.name : '',
-    pages: job.total, chars: files.reduce((a, f) => a + f[1].length, 0), empty,
+    pages: job.total, chars: files.reduce((a, f) => a + f[1].length, 0), empty: comp.miss.length, blank: comp.blank.length,
   };
   state.history.unshift(entry); await IDB.set('kv', 'history', state.history);
   job.status = 'done'; job.hid = entry.hid; job.ended = new Date().toISOString(); job.eta = '';
@@ -1773,12 +1857,12 @@ async function finishJob(job, partial) {
   if ($('#results').childNodes.length) renderResults(true);
   const fetched = job.fetchedNow || 0, cached = job.fromCache || 0;
   const stats = fetched === 0 ? 'كل الصفحات كانت محفوظة مسبقاً، فلم يُجلب شيء من الموقع.' : `جُلب من الموقع ${pagesTxt(fetched)}${cached ? `، ومن المحفوظ ${pagesTxt(cached)}` : ''}.`;
-  const emptyTxt = empty ? ` تنبيه: في الملف ${pagesTxt(empty)} بلا نص.` : '';
+  const emptyTxt = comp.miss.length ? ` محفوظ ناقصاً: ينقصه ${pagesTxt(comp.miss.length)}.` : ` كامل: ${comp.total} / ${comp.total}${comp.blank.length ? `، منها ${pagesTxt(comp.blank.length)} فارغة في الأصل` : ''}.`;
   log(`✓ تم: ${b.title} — ${stats}${emptyTxt}`, 's');
   status(`<b>تم: ${esc(b.title)}</b>. ${files.length === 1 ? 'ملف واحد' : files.length + ' ملفات'}.`, 100);
   $('#barFill').parentNode.classList.remove('flash'); void $('#barFill').offsetWidth; $('#barFill').parentNode.classList.add('flash');
   const act = EXT && dls[0] ? { label: 'إظهار في المجلد', fn: () => extMsg({ type: 'show', id: dls[0].id }) } : { label: 'عرض في السجل', fn: () => showHist(entry.hid) };
-  toast(`✓ تم: <b>${esc(b.title)}</b> — ${esc(job.desc)}. ${files.length === 1 ? esc(fnd(saved[0])) : files.length + ' ملفات'}<br>${stats}${emptyTxt}`, empty ? 'warn' : 'ok', act, 14000);
+  toast(`${comp.miss.length ? '⚠ حُفظ ناقصاً' : '✓ تم'}: <b>${esc(b.title)}</b> — ${esc(job.desc)}. ${files.length === 1 ? esc(fnd(saved[0])) : files.length + ' ملفات'}<br>${stats}${emptyTxt}`, comp.miss.length ? 'warn' : 'ok', act, 14000);
 }
 
 /* ───────── history ───────── */
@@ -1786,7 +1870,7 @@ function renderHistory() {
   const H = state.history;
   $('#histList').innerHTML = H.length ? H.map(h => `<div class="hist" id="hist-${esc(h.hid)}">
     <div class="t">${esc(h.title)}</div>
-    <div class="m">${esc(h.author)}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${h.pages} صفحة.${h.empty ? ` <span class="lbl">${pagesTxt(h.empty)} بلا نص.</span>` : ''}</div>
+    <div class="m">${esc(h.author)}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${h.pages} صفحة.${h.empty ? ` <span class="lbl">ناقص ${pagesTxt(h.empty)}.</span>` : ' كامل.'}${h.blank ? ` منها ${pagesTxt(h.blank)} فارغة في الأصل.` : ''}</div>
     <div class="m">حُفظ في: ${h.dest === 'folder' ? `المجلد «${esc(h.dirName)}»${h.sub ? ' / ' + esc(h.sub) : ''}` : 'مجلد التنزيلات' + (h.sub ? ' / ' + esc(h.sub) : '')}</div>
     ${h.files.map((f, i) => `<div class="f"><code>${esc(fnd(h.dl && h.dl[i] && h.dl[i].path ? h.dl[i].path : f))}</code>
       ${((h.where && h.where[i]) || h.dest) === 'folder' ? `<button class="btn small" data-ha="open" data-h="${esc(h.hid)}" data-i="${i}">فتح الملف</button>` : ''}
@@ -2041,7 +2125,7 @@ async function fetchBookPages(prep, P, cur) {
   const id = prep.id, b = prep.b;
   const plan = prep.vols.filter(v => prep.R[v]).map(v => ({ vol: v, from: prep.R[v][0], to: prep.R[v][1] }));
   const recs = new Map(prep.mem);
-  for (const p of plan) (await IDB.prefix('pages', `${id}|${p.vol}|`)).forEach((v, k) => { if (!v.e && !recs.has(k)) recs.set(k, v); });
+  for (const p of plan) (await IDB.prefix('pages', `${id}|${p.vol}|`)).forEach((v, k) => { if (goodRec(v) && !recs.has(k)) recs.set(k, v); });
   const bs = Math.max(1, Math.min(200, S.batch || 25)), chunks = [];
   for (const p of plan) for (let pg = p.from; pg <= p.to; pg++) {
     if (recs.has(pageKey(id, p.vol, pg))) continue;
@@ -2071,8 +2155,27 @@ async function fetchBookPages(prep, P, cur) {
       try { took(ch, await fetchPages(vidOf(b, ch.v), ch.pages, 3)); } catch (e) { failed.push(ch); }
     }
   }
+  /* verification, as in a single extraction: missing pages asked for again one by one, blank pages confirmed */
+  for (let round = 1; round <= 3 && !LIB.stop; round++) {
+    const todo = [];
+    for (const p of plan) for (let pg = p.from; pg <= p.to; pg++) { const k = pageKey(id, p.vol, pg); if (!goodRec(recs.get(k))) todo.push([p.vol, pg, k]); }
+    if (!todo.length) break;
+    cur.phase = `التحقق من الاكتمال: ${pagesTxt(todo.length)} (الجولة ${round})`;
+    if (round > 1) await sleep(3000 * round);
+    for (const [v, pg, k] of todo) {
+      if (LIB.stop) break;
+      const r = await paced(P, () => fetchPages(vidOf(b, v), [pg], 3));
+      if (r.stopped) break;
+      const rec = r.v && r.v.get(pg);
+      if (rec && rec.k === 'blank') rec.ok = 1;
+      if (rec && rec.k !== 'broken') recs.set(k, rec);
+    }
+  }
+  const missing = [];
+  for (const p of plan) for (let pg = p.from; pg <= p.to; pg++) if (!goodRec(recs.get(pageKey(id, p.vol, pg)))) missing.push([p.vol, pg]);
+  failed.splice(0, failed.length);
   for (const [k, rec] of recs) if (rec.l) { const [, v, pg] = k.split('|'); const vid = vidOf(b, v); (LABELS[vid] = LABELS[vid] || [])[+pg] = rec.l; }
-  return { plan, recs, failed: failed.flatMap(ch => ch.pages.map(pg => [ch.v, pg])) };
+  return { plan, recs, failed: missing };
 }
 
 /* step 3: write the book's files into the chosen folder layout */
@@ -2081,8 +2184,9 @@ async function libDir(parts) {
   for (const name of parts) if (name) d = await d.getDirectoryHandle(name, { create: true });
   return d;
 }
-async function writeBook(prep, plan, recs, opts, o) {
+async function writeBook(prep, plan, recs, opts, o, comp = '') {
   const b = prep.b;
+  const hdr = (bb, oo, d) => headerText(bb, oo, d, comp);
   plan.forEach(p => withLabels(b, p));
   const group = opts.folders === 'section' ? capName(sectionOf(prep.id), 40) : opts.folders === 'author' ? capName(prep.author || 'مؤلف غير معروف', 50) : null;
   const bookName = capName(`${prep.id} - ${prep.title}`, 70);
@@ -2097,22 +2201,22 @@ async function writeBook(prep, plan, recs, opts, o) {
       const segs = mainSegments(p.vol, p.from, p.to, prep.tocs[p.vol]);
       if (segs) segs.forEach(g => withLabels(b, g));
       const vname = `ج${String(p.vol).padStart(padV, '0')}`, vtag = multi ? vname + ' - ' : '';
-      if (!segs) { files.push([multi ? vname + '.txt' : bookName + '.txt', finalize(headerText(b, o, `الجزء ${p.vol}`) + await vt(p, null, mk(p.vol)), o), `${prep.id} - ${vname}.txt`]); continue; }
+      if (!segs) { files.push([multi ? vname + '.txt' : bookName + '.txt', finalize(hdr(b, o, `الجزء ${p.vol}`) + await vt(p, null, mk(p.vol)), o), `${prep.id} - ${vname}.txt`]); continue; }
       any = true;
       for (let k = 0; k < segs.length; k++) {
         const g = segs[k], nn = String(k + 1).padStart(3, '0');
-        files.push([capName(`${vtag}${nn} - ${g.label}`, 80) + '.txt', finalize(headerText(b, o, subjHeader(g)) + await vt(g, 'هوامش الموضوع'), o), `${vtag}${nn}.txt`]);
+        files.push([capName(`${vtag}${nn} - ${g.label}`, 80) + '.txt', finalize(hdr(b, o, subjHeader(g)) + await vt(g, 'هوامش الموضوع'), o), `${vtag}${nn}.txt`]);
       }
     }
     inBookDir = files.length > 1;
     if (!any && files.length === 1) files[0][0] = bookName + '.txt';
   } else if (opts.out === 'perVol' && multi) {
     inBookDir = true;
-    for (const p of plan) files.push([`ج${String(p.vol).padStart(padV, '0')}.txt`, finalize(headerText(b, o, `الجزء ${p.vol}`) + await vt(p, null, mk(p.vol)), o), `ج${p.vol}.txt`]);
+    for (const p of plan) files.push([`ج${String(p.vol).padStart(padV, '0')}.txt`, finalize(hdr(b, o, `الجزء ${p.vol}`) + await vt(p, null, mk(p.vol)), o), `ج${p.vol}.txt`]);
   } else {
     const parts = [];
     for (const p of plan) parts.push(await vt(p, null, mk(p.vol)));
-    files.push([bookName + '.txt', finalize(headerText(b, o, multi ? `الأجزاء: ${plan.map(p => p.vol).join('، ')}` : `الجزء ${plan[0].vol}`) + parts.join(o.blankLine ? '\n\n' : '\n'), o), `${prep.id}.txt`]);
+    files.push([bookName + '.txt', finalize(hdr(b, o, multi ? `الأجزاء: ${plan.map(p => p.vol).join('، ')}` : `الجزء ${plan[0].vol}`) + parts.join(o.blankLine ? '\n\n' : '\n'), o), `${prep.id}.txt`]);
   }
   const dir = await libDir([group, inBookDir ? bookName : null]);
   let bytes = 0;
@@ -2130,11 +2234,11 @@ async function writeBook(prep, plan, recs, opts, o) {
 async function writeLibCsv() {
   if (!LIB.dir || !LIB.st) return;
   const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const rows = ['id,title,author,section,status,pages,files,path,error'];
+  const rows = ['id,title,author,section,status,pages,blank_in_source,files,path,error'];
   for (const id of LIB.st.order) {
     const st = LIB.st.status[id]; if (!st) continue;
     const x = LIB.st.info[id] || {}, c = CAT.works[id] || {};
-    rows.push([id, q(x.t || c.t), q(x.a || c.a), q(sectionOf(id)), st, x.n || '', x.f || '', q(x.p), q(x.e)].join(','));
+    rows.push([id, q(x.t || c.t), q(x.a || c.a), q(sectionOf(id)), st, x.n || '', x.bl || 0, x.f || '', q(x.p), q(x.e)].join(','));
   }
   try { await writeInDir(LIB.dir, 'library-progress.csv', new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' })); } catch (e) {}
 }
@@ -2142,7 +2246,7 @@ async function readLibCsv(dir) {
   try {
     const f = await (await dir.getFileHandle('library-progress.csv')).getFile();
     const done = new Set();
-    (await f.text()).split(/\r?\n/).slice(1).forEach(l => { const m = l.match(/^(\d+),.*?,(done|incomplete),/); if (m) done.add(m[1]); });
+    (await f.text()).split(/\r?\n/).slice(1).forEach(l => { const m = l.match(/^(\d+),.*?,(done),/); if (m) done.add(m[1]); });
     return done;
   } catch (e) { return null; }
 }
@@ -2300,6 +2404,16 @@ async function libStart() {
   let nextPrep = null;
   const startPrep = id => ({ id, p: prepareBook(id, P, needToc).then(x => x, e => ({ id, error: e })) });
   try {
+    for (let pass = 0; pass < 2 && !LIB.stop; pass++) {
+    if (pass) {
+      const bad = st.order.filter(x => st.status[x] === 'incomplete' || st.status[x] === 'failed');
+      if (!bad.length) break;
+      log(`إعادة محاولة تلقائية لـ ${bad.length} كتاباً لم تكتمل…`);
+      for (let t = 0; t < 60 && !LIB.stop; t++) await sleep(500);
+      if (LIB.stop) break;
+      bad.forEach(x => { delete st.status[x]; });
+      nextPrep = null;
+    }
     let list = pending(), k = 0;
     while (k < list.length && !LIB.stop) {
       const id = list[k];
@@ -2314,13 +2428,16 @@ async function libStart() {
         LIB.cur.title = prep.title; LIB.cur.phase = 'جلب الصفحات';
         const { plan, recs, failed } = await fetchBookPages(prep, P, LIB.cur);
         if (LIB.stop) break;
-        LIB.cur.phase = 'كتابة الملفات';
-        try {
-          const w = await writeBook(prep, plan, recs, st.opts, st.fmt);
-          st.status[id] = failed.length ? 'incomplete' : 'done';
-          st.info[id] = { t: prep.title, a: prep.author, n: LIB.cur.total, f: w.files, p: w.path, e: failed.length ? `${failed.length} صفحة لم تُجلب` : '' };
+        if (failed.length) {                               // an incomplete book is never written
+          st.status[id] = 'incomplete'; st.info[id] = { t: prep.title, a: prep.author, n: LIB.cur.total, e: `ناقص ${pagesTxt(failed.length)} (${missList(prep.b, failed)})، فلم يُكتب` };
+          st.lastErr = `${prep.title}: ${st.info[id].e}`; log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
+        } else try {
+          LIB.cur.phase = 'كتابة الملفات';
+          const c = await completeness(prep.id, plan, recs);
+          const w = await writeBook(prep, plan, recs, st.opts, st.fmt, compLine(prep.b, c));
+          st.status[id] = 'done';
+          st.info[id] = { t: prep.title, a: prep.author, n: LIB.cur.total, bl: c.blank.length, f: w.files, p: w.path, e: '' };
           st.totals.books++;
-          if (failed.length) log(`${prep.title}: حُفظ مع ${failed.length} صفحة ناقصة.`, 'e');
         } catch (e) {
           st.status[id] = 'failed'; st.info[id] = { t: prep.title, a: prep.author, e: friendlyError(e) }; st.lastErr = `${prep.title}: ${st.info[id].e}`;
           log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
@@ -2330,7 +2447,12 @@ async function libStart() {
       if (Object.keys(st.status).length % 10 === 0) await writeLibCsv();
       k++;
     }
-    if (!LIB.stop && !pending().length) {
+    }
+    const nBad = st.order.filter(x => st.status[x] === 'incomplete' || st.status[x] === 'failed').length;
+    if (!LIB.stop && !pending().length && nBad) {
+      log(`انتهى المرور على الكتب، وبقي ${nBad} كتاباً لم يكتمل ولم يُكتب. اضغط «إعادة محاولة الكتب الناقصة والفاشلة».`, 'e');
+      toast(`انتهى المرور على الكتب، وبقي <b>${nBad}</b> كتاباً لم يكتمل فلم يُكتب. أعد المحاولة لاحقاً.`, 'warn', null, 20000);
+    } else if (!LIB.stop && !pending().length) {
       st.finished = true; log('✓ اكتمل تنزيل المكتبة.', 's');
       toast(`✓ اكتمل تنزيل المكتبة: ${st.order.length.toLocaleString('en')} كتاباً في «${esc(LIB.dir.name)}».`, 'ok', null, 20000);
     } else if (LIB.stop) { log('أُوقف تنزيل المكتبة. اضغط «متابعة التنزيل الشامل» للإكمال.'); toast('أُوقف تنزيل المكتبة. ما اكتمل محفوظ، و«متابعة» تكمل من حيث توقف.', 'info'); }
