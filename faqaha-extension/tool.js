@@ -388,6 +388,12 @@ header .brand small{display:block;font:12px "Segoe UI",Tahoma,sans-serif;color:v
 .icon{background:transparent;border:1px solid #4a5d6e;color:var(--mist);width:30px;height:30px;border-radius:4px;cursor:pointer;font-size:16px;line-height:1}
 .icon:hover{border-color:var(--teal);color:var(--teal)}
 .strip{height:7px;background:var(--steel2) repeating-linear-gradient(90deg,transparent 0 10px,rgba(255,255,255,.18) 10px 12px,transparent 12px 18px)}
+.sites{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;padding:6px 12px;background:var(--slate);border-bottom:1px solid #3c5062;font:12px "Segoe UI",Tahoma,sans-serif}
+.sites .sl{color:var(--steelL);margin-left:2px}
+.sites a{color:var(--mist);text-decoration:none;border:1px solid #4a5d6e;border-radius:11px;padding:1px 9px;line-height:18px}
+.sites a:hover{border-color:var(--teal);color:#fff}
+.sites a.cur{background:var(--teal);border-color:var(--teal);color:var(--deep);font-weight:700}
+.sign{margin-top:8px;text-align:center;font:11.5px "Segoe UI",Tahoma,sans-serif;color:var(--steelL);letter-spacing:.3px;direction:ltr}
 nav{display:flex;background:var(--slate);padding:0 6px;border-bottom:1px solid #3c5062}
 nav button{flex:1;position:relative;background:none;border:0;color:var(--steelL);padding:9px 4px 12px;font:600 13.5px inherit;font-family:inherit;cursor:pointer}
 nav button:hover{color:#fff}
@@ -545,6 +551,7 @@ root.innerHTML = `<style>${CSS}</style>
   <button class="icon" id="close" title="إغلاق" aria-label="إغلاق">×</button>
  </header>
  <div class="strip"></div>
+ <div class="sites" aria-label="المواقع المدعومة"><span class="sl">المواقع المدعومة:</span><a href="https://ar.lib.eshia.ir/" target="_blank" class="cur" aria-current="page" title="أنت هنا">● مكتبة الفقاهة</a><a href="https://www.sistani.org/arabic/book/fatwa/" target="_blank" class="" title="افتح موقع السيد السيستاني">موقع السيد السيستاني</a><a href="https://ablibrary.net/" target="_blank" class="" title="افتح مكتبة أهل البيت">مكتبة أهل البيت</a></div>
  <nav role="tablist">
   <button role="tab" data-tab="ex" aria-selected="true">الاستخراج</button>
   <button role="tab" data-tab="cat" aria-selected="false">فهرس المكتبة</button>
@@ -721,6 +728,7 @@ root.innerHTML = `<style>${CSS}</style>
    <button class="btn" id="stop" disabled>إلغاء الكتاب الحالي</button>
    <span class="qinfo" id="qInfo"></span>
   </div>
+  <div class="sign">Made by Ali Nawees</div>
  </footer>
  <div class="dlg" id="dlg" hidden><div class="dbox" role="alertdialog" aria-modal="true" aria-labelledby="dlgTx"><div class="dtx" id="dlgTx"></div>
   <div class="actions"><button class="btn primary" id="dlgOk">نعم</button><button class="btn" id="dlgNo">تراجع</button></div></div></div>
@@ -1354,6 +1362,12 @@ const meter = {
     return span > 0 ? (this.t.length - 1) / span : null;
   },
 };
+/* exact duration, for the log: 45 ث / 3 د 12 ث / 1 س 4 د */
+function fmtElapsed(ms) {
+  const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return h ? `${h} س ${m} د` : m ? `${m} د ${x} ث` : `${x} ث`;
+}
+const jobDur = job => (job.elapsed || 0) + (job.runT0 ? Date.now() - job.runT0 : 0);
 function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) return '…';
   if (sec < 60) return 'أقل من دقيقة';
@@ -1391,7 +1405,7 @@ async function runQueue() {
 async function runJob(job) {
   const b = job.book, o = job.o;
   state.current = job; state.cancelJid = null; state.paused = false; meter.reset();
-  job.status = 'running'; job.error = ''; job.failed = []; job.eta = ''; job.fetchedNow = 0; job.emptyNow = 0;
+  job.runT0 = Date.now(); job.status = 'running'; job.error = ''; job.failed = []; job.eta = ''; job.fetchedNow = 0; job.emptyNow = 0;
   saveQueue(); renderQueue();
   const cancelled = () => state.cancelJid === job.jid || state.stopAll;
   try {
@@ -1489,7 +1503,7 @@ async function runJob(job) {
     job.status = 'failed'; job.error = friendlyError(e); job.ended = new Date().toISOString();
     log(`✗ ${b.title}: ${job.error}`, 'e');
     toast(`تعذّر إكمال <b>${esc(b.title)}</b>: ${esc(job.error)}`, 'err', { label: 'قائمة الانتظار', fn: () => showTab('q') });
-  } finally { state.lastStatus = job.status; saveQueue(); renderQueue(); if (state.book && state.book.id === b.id) updateCacheInfo(); }
+  } finally { job.elapsed = (job.elapsed || 0) + (Date.now() - job.runT0); job.runT0 = 0; state.lastStatus = job.status; saveQueue(); renderQueue(); if (state.book && state.book.id === b.id) updateCacheInfo(); }
 }
 
 async function buildVolumeText(bookId, p, o, footTitle, recsIn, marks) {
@@ -1613,6 +1627,7 @@ async function finishJob(job, partial) {
     saved.push(name); where.push(place); dls.push(dl);
   }
   const entry = {
+    dur: jobDur(job),
     hid: 'h' + Date.now().toString(36), bookId: b.id, title: b.title, author: b.author,
     date: today(), time: new Date().toLocaleTimeString('en-GB').slice(0, 5),
     desc: job.desc + (partial ? ` (ناقص ${job.failed.length} صفحة)` : ''),
@@ -1627,7 +1642,7 @@ async function finishJob(job, partial) {
   const fetched = job.fetchedNow || 0, cached = job.fromCache || 0;
   const stats = fetched === 0 ? 'كل الصفحات كانت محفوظة مسبقاً، فلم يُجلب شيء من الموقع.' : `جُلب من الموقع ${pagesTxt(fetched)}${cached ? `، ومن المحفوظ ${pagesTxt(cached)}` : ''}.`;
   const emptyTxt = comp.miss.length ? ` محفوظ ناقصاً: ينقصه ${pagesTxt(comp.miss.length)}.` : ` كامل: ${comp.total} / ${comp.total}${comp.blank.length ? `، منها ${pagesTxt(comp.blank.length)} فارغة في النسخة المطبوعة` : ''}.`;
-  log(`✓ تم: ${b.title} — ${stats}${emptyTxt}`, 's');
+  log(`✓ تم: ${b.title} — ${stats}${emptyTxt} المدة: ${fmtElapsed(jobDur(job))}.`, 's');
   status(`<b>تم: ${esc(b.title)}</b>. ${files.length === 1 ? 'ملف واحد' : files.length + ' ملفات'}.`, 100);
   $('#barFill').parentNode.classList.remove('flash'); void $('#barFill').offsetWidth; $('#barFill').parentNode.classList.add('flash');
   const act = EXT && dls[0] ? { label: 'إظهار في المجلد', fn: () => extMsg({ type: 'show', id: dls[0].id }) } : { label: 'عرض في السجل', fn: () => showHist(entry.hid) };
@@ -1639,7 +1654,7 @@ function renderHistory() {
   const H = state.history;
   $('#histList').innerHTML = H.length ? H.map(h => `<div class="hist" id="hist-${esc(h.hid)}">
     <div class="t">${esc(h.title)}</div>
-    <div class="m">${esc(h.author)}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${h.pages} صفحة.${h.empty ? ` <span class="lbl">ناقص ${pagesTxt(h.empty)}.</span>` : ' كامل.'}</div>
+    <div class="m">${esc(h.author)}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${h.pages} صفحة.${h.dur ? ` المدة: ${fmtElapsed(h.dur)}.` : ''}${h.empty ? ` <span class="lbl">ناقص ${pagesTxt(h.empty)}.</span>` : ' كامل.'}</div>
     <div class="m">حُفظ في: ${h.dest === 'folder' ? `المجلد «${esc(h.dirName)}»${h.sub ? ' / ' + esc(h.sub) : ''}` : 'مجلد التنزيلات' + (h.sub ? ' / ' + esc(h.sub) : '')}</div>
     ${h.files.map((f, i) => `<div class="f"><code>${esc(fnd(h.dl && h.dl[i] && h.dl[i].path ? h.dl[i].path : f))}</code>
       ${((h.where && h.where[i]) || h.dest) === 'folder' ? `<button class="btn small" data-ha="open" data-h="${esc(h.hid)}" data-i="${i}">فتح الملف</button>` : ''}
@@ -2222,6 +2237,7 @@ async function libStart() {
     let list = pending(), k = 0;
     while (k < list.length && !LIB.stop) {
       const id = list[k];
+      const bookT0 = Date.now();
       LIB.cur = { id, title: (CAT.books[id] && CAT.books[id].t) || '', phase: 'تحضير الأجزاء والفهارس…', done: 0, total: 0 };
       const prep = nextPrep && nextPrep.id === id ? await nextPrep.p : await startPrep(id).p;
       nextPrep = list[k + 1] ? startPrep(list[k + 1]) : null;   // the next book gets ready while this one downloads
@@ -2242,6 +2258,7 @@ async function libStart() {
           st.status[id] = 'done';
           st.info[id] = { t: prep.title, a: prep.author, n: LIB.cur.total, f: w.files, p: w.path, e: '' };
           st.totals.books++;
+          log(`✓ ${prep.title}: ${(LIB.cur.total || 0).toLocaleString('en')} صفحة، ${w.files} ملف — المدة: ${fmtElapsed(Date.now() - bookT0)}.`, 's');
         } catch (e) {
           st.status[id] = 'failed'; st.info[id] = { t: prep.title, a: prep.author, e: friendlyError(e) }; st.lastErr = `${prep.title}: ${st.info[id].e}`;
           log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');

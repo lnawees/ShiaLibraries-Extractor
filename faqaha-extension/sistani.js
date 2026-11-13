@@ -449,6 +449,12 @@ header .brand small{display:block;font:12px "Segoe UI",Tahoma,sans-serif;color:v
 .icon{background:transparent;border:1px solid #4a5d6e;color:var(--mist);width:30px;height:30px;border-radius:4px;cursor:pointer;font-size:16px;line-height:1}
 .icon:hover{border-color:var(--teal);color:var(--teal)}
 .strip{height:7px;background:var(--steel2) repeating-linear-gradient(90deg,transparent 0 10px,rgba(255,255,255,.18) 10px 12px,transparent 12px 18px)}
+.sites{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;padding:6px 12px;background:var(--slate);border-bottom:1px solid #3c5062;font:12px "Segoe UI",Tahoma,sans-serif}
+.sites .sl{color:var(--steelL);margin-left:2px}
+.sites a{color:var(--mist);text-decoration:none;border:1px solid #4a5d6e;border-radius:11px;padding:1px 9px;line-height:18px}
+.sites a:hover{border-color:var(--teal);color:#fff}
+.sites a.cur{background:var(--teal);border-color:var(--teal);color:var(--deep);font-weight:700}
+.sign{margin-top:8px;text-align:center;font:11.5px "Segoe UI",Tahoma,sans-serif;color:var(--steelL);letter-spacing:.3px;direction:ltr}
 nav{display:flex;background:var(--slate);padding:0 6px;border-bottom:1px solid #3c5062}
 nav button{flex:1;position:relative;background:none;border:0;color:var(--steelL);padding:9px 4px 12px;font:600 13.5px inherit;font-family:inherit;cursor:pointer}
 nav button:hover{color:#fff}
@@ -630,6 +636,7 @@ root.innerHTML = `<style>${CSS}</style>
   <button class="icon" id="close" title="إغلاق" aria-label="إغلاق">×</button>
  </header>
  <div class="strip"></div>
+ <div class="sites" aria-label="المواقع المدعومة"><span class="sl">المواقع المدعومة:</span><a href="https://ar.lib.eshia.ir/" target="_blank" class="" title="افتح مكتبة الفقاهة">مكتبة الفقاهة</a><a href="https://www.sistani.org/arabic/book/fatwa/" target="_blank" class="cur" aria-current="page" title="أنت هنا">● موقع السيد السيستاني</a><a href="https://ablibrary.net/" target="_blank" class="" title="افتح مكتبة أهل البيت">مكتبة أهل البيت</a></div>
  <nav role="tablist">
   <button role="tab" data-tab="ex" aria-selected="true">الاستخراج</button>
   <button role="tab" data-tab="cat" aria-selected="false">فهرس الكتب</button>
@@ -787,6 +794,7 @@ root.innerHTML = `<style>${CSS}</style>
    <button class="btn" id="stop" disabled>إلغاء الكتاب الحالي</button>
    <span class="qinfo" id="qInfo"></span>
   </div>
+  <div class="sign">Made by Ali Nawees</div>
  </footer>
  <div class="dlg" id="dlg" hidden><div class="dbox" role="alertdialog" aria-modal="true" aria-labelledby="dlgTx"><div class="dtx" id="dlgTx"></div>
   <div class="actions"><button class="btn primary" id="dlgOk">نعم</button><button class="btn" id="dlgNo">تراجع</button></div></div></div>
@@ -1287,6 +1295,12 @@ const meter = {
   tick() { const n = performance.now(); this.t.push(n); while (this.t.length > 40) this.t.shift(); while (this.t.length > 2 && n - this.t[0] > 90000) this.t.shift(); },
   rate() { if (this.t.length < 6) return null; const span = (performance.now() - this.t[0]) / 1000; return span > 0 ? (this.t.length - 1) / span : null; },
 };
+/* exact duration, for the log: 45 ث / 3 د 12 ث / 1 س 4 د */
+function fmtElapsed(ms) {
+  const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return h ? `${h} س ${m} د` : m ? `${m} د ${x} ث` : `${x} ث`;
+}
+const jobDur = job => (job.elapsed || 0) + (job.runT0 ? Date.now() - job.runT0 : 0);
 function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) return '…';
   if (sec < 60) return 'أقل من دقيقة';
@@ -1326,7 +1340,7 @@ const jobIdxs = job => job.spec.scope === 'subjects'
 async function runJob(job) {
   const b = job.book, o = job.o;
   state.current = job; state.cancelJid = null; state.paused = false; meter.reset();
-  job.status = 'running'; job.error = ''; job.failed = []; job.eta = ''; job.fetchedNow = 0;
+  job.runT0 = Date.now(); job.status = 'running'; job.error = ''; job.failed = []; job.eta = ''; job.fetchedNow = 0;
   saveQueue(); renderQueue();
   const cancelled = () => state.cancelJid === job.jid || state.stopAll;
   try {
@@ -1393,7 +1407,7 @@ async function runJob(job) {
     job.status = 'failed'; job.error = friendlyError(e); job.ended = new Date().toISOString();
     log(`✗ ${b.title}: ${job.error}`, 'e');
     toast(`تعذّر إكمال <b>${esc(b.title)}</b>: ${esc(job.error)}`, 'err', { label: 'قائمة الانتظار', fn: () => showTab('q') });
-  } finally { state.lastStatus = job.status; saveQueue(); renderQueue(); if (state.book && state.book.id === b.id) updateCacheInfo(); }
+  } finally { job.elapsed = (job.elapsed || 0) + (Date.now() - job.runT0); job.runT0 = 0; state.lastStatus = job.status; saveQueue(); renderQueue(); if (state.book && state.book.id === b.id) updateCacheInfo(); }
 }
 
 const headerText = (b, o, desc) => o.header ? `${b.title}\nالمؤلف: ${AUTHOR[b.lang] || ''}\n${desc}\nالمصدر: ${location.origin}${tocPath(b.lang, b.id)}\nتاريخ الاستخراج: ${today()}\n\n` : '';
@@ -1488,6 +1502,7 @@ async function finishJob(job, partial) {
     saved.push(name); wh.push(place); dls.push(dl);
   }
   const entry = {
+    dur: jobDur(job),
     hid: 'h' + Date.now().toString(36), key: bkey(b.lang, b.id), lang: b.lang, bookId: b.id, title: b.title,
     date: today(), time: new Date().toLocaleTimeString('en-GB').slice(0, 5),
     desc: job.desc + (partial ? ` (ناقص ${secsTxt(job.failed.length)})` : ''),
@@ -1503,7 +1518,7 @@ async function finishJob(job, partial) {
   const U = job.kind === 'qa' ? subjTxt : secsTxt;
   const stats = (fetched === 0 ? 'كل المطلوب كان محفوظاً مسبقاً، فلم يُجلب شيء من الموقع.' : `جُلب من الموقع ${U(fetched)}${cached ? `، ومن المحفوظ ${U(cached)}` : ''}.`) + extra;
   const emptyTxt = empty ? ` في الكتاب ${secsTxt(empty)} بلا نص (عناوين فقط).` : '';
-  log(`✓ تم: ${b.title} — ${stats}${emptyTxt}`, 's');
+  log(`✓ تم: ${b.title} — ${stats}${emptyTxt} المدة: ${fmtElapsed(jobDur(job))}.`, 's');
   status(`<b>تم: ${esc(b.title)}</b>. ${files.length === 1 ? 'ملف واحد' : files.length + ' ملفات'}.`, 100);
   $('#barFill').parentNode.classList.remove('flash'); void $('#barFill').offsetWidth; $('#barFill').parentNode.classList.add('flash');
   const act = EXT && dls[0] ? { label: 'إظهار في المجلد', fn: () => extMsg({ type: 'show', id: dls[0].id }) } : { label: 'عرض في السجل', fn: () => showHist(entry.hid) };
@@ -1515,7 +1530,7 @@ function renderHistory() {
   const H = state.history;
   $('#histList').innerHTML = H.length ? H.map(h => `<div class="hist" id="hist-${esc(h.hid)}">
     <div class="t">${esc(h.title)}</div>
-    <div class="m">${esc(LANG_NAME[h.lang] || '')}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${secsTxt(h.secs)}.</div>
+    <div class="m">${esc(LANG_NAME[h.lang] || '')}. ${esc(h.desc)}. ${esc(h.date)} ${esc(h.time || '')}. ${secsTxt(h.secs)}.${h.dur ? ` المدة: ${fmtElapsed(h.dur)}.` : ''}</div>
     <div class="m">حُفظ في: ${h.dest === 'folder' ? `المجلد «${esc(h.dirName)}»${h.sub ? ' / ' + esc(h.sub) : ''}` : 'مجلد التنزيلات' + (h.sub ? ' / ' + esc(h.sub) : '')}</div>
     ${h.files.slice(0, 30).map((f, i) => `<div class="f"><code>${esc(fnd(h.dl && h.dl[i] && h.dl[i].path ? h.dl[i].path : f))}</code>
       ${((h.where && h.where[i]) || h.dest) === 'folder' ? `<button class="btn small" data-ha="open" data-h="${esc(h.hid)}" data-i="${i}">فتح الملف</button>` : ''}
