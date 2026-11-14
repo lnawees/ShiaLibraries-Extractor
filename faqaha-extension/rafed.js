@@ -2091,7 +2091,8 @@ function makePacer(max) {
   P.record = (ms, ok, n = 1) => {
     const now = performance.now();
     if (!ok) { P.c = Math.max(P.min, Math.floor(P.c * 0.6)); P.hold = now + 4000; P.lat = []; return; }
-    for (let k = 0; k < n; k++) while (P.rateT.length > 2 && now - P.rateT[0] > 30000) P.rateT.shift();
+    for (let k = 0; k < n; k++) P.rateT.push(now);
+    while (P.rateT.length > 2 && now - P.rateT[0] > 30000) P.rateT.shift();
     P.lat.push(ms);
     if (P.lat.length >= 12) {
       const med = P.lat.slice().sort((a, b) => a - b)[6];
@@ -2296,13 +2297,52 @@ function renderLibSetup() {
   });
   renderLibSummary();
 }
+/* speed on a clock of active work only (pauses do not count), from pages actually received */
+const libPagesOf = workPages;
+const libAvgPages = () => CAT.avg;
+const pagesShort = n => n >= 1e6 ? `${(n / 1e6).toFixed(2)} مليون` : Math.round(n).toLocaleString('en');
+function libMeterReset() { LIB.meter = { active: 0, last: performance.now(), pushed: 0, s: [[0, 0]] }; }
+function libTick() {
+  const m = LIB.meter; if (!m) return;
+  const now = performance.now(), on = LIB.running && !LIB.paused;
+  if (on) m.active += now - m.last;
+  m.last = now;
+  if (on && now - m.pushed >= 900) {
+    m.pushed = now; m.s.push([m.active, LIB.sessionPages]);
+    while (m.s.length > 2 && m.active - m.s[0][0] > 900000) m.s.shift();      // keep the last 15 minutes
+  }
+}
+function libRate(win) {                        // pages per second over the last `win` ms of active work
+  const m = LIB.meter; if (!m || m.s.length < 2) return 0;
+  const s = m.s, [t1, p1] = s[s.length - 1];
+  let i = s.length - 1; while (i > 0 && t1 - s[i - 1][0] <= win) i--;
+  const [t0, p0] = s[i];
+  return t1 - t0 >= 5000 ? (p1 - p0) / ((t1 - t0) / 1000) : 0;
+}
+function libRemainingPages(st) {               // the real page count of every book still to do, as the catalogue gives it
+  const cur = LIB.cur, avg = libAvgPages();
+  let n = 0;
+  for (const id of st.order) { if (st.status[id] || (cur && cur.id === id)) continue; n += libPagesOf(id) || avg; }
+  if (cur && !st.status[cur.id]) n += cur.total ? Math.max(0, cur.total - cur.done) : (libPagesOf(cur.id) || avg);
+  return n;
+}
+function libKeepSpeed() {                      // after a real run, its own average becomes the estimate shown before the next one
+  const act = LIB.meter ? LIB.meter.active / 1000 : 0;
+  if (act < 300 || !LIB.sessionPages) return;
+  LIB.speed = LIB.sessionPages / act; LIB.speedSrc = 'run';
+  IDB.set('kv', 'libSpeed', { r: LIB.speed, src: 'run', at: Date.now() }).catch(() => {});
+}
 function renderLibSummary() {
   const ids = libSelection();
   const r = LIB.speed;
+  const st0 = LIB.st, resum0 = st0 && !st0.finished && Object.keys(st0.status).length;
+  const restIds = resum0 ? st0.order.filter(id => !st0.status[id]) : null;
+  const restP = restIds ? restIds.reduce((n, id) => n + (libPagesOf(id) || libAvgPages()), 0) : 0;
   const est = ids.reduce((n, id) => n + workPages(id), 0);
   const estTxt = est >= 1e6 ? `${(est / 1e6).toFixed(2)} مليون صفحة` : `${Math.round(est).toLocaleString('en')} صفحة`;
   $('#libSum').innerHTML = (Object.keys(CAT.works).length ? '' : '<b>اجلب فهرس المكتبة أولاً</b> (في أسفل هذا التبويب). ') + `المختار: <b>${ids.length.toLocaleString('en')}</b> كتاباً، ${estTxt}.` +
-    (r ? ` بسرعة ${r.toFixed(1)} صفحة/ث: نحو <b>${fmtDur(est / r)}</b> من التشغيل المتواصل.` : ' شغّل «اختبار السرعة» لتقدير المدة.');
+    (restIds ? ` المتبقي منها: <b>${restIds.length.toLocaleString('en')}</b> كتاباً، ${pagesShort(restP)} صفحة.` : '') +
+    (r ? ` بسرعة ${r.toFixed(1)} صفحة/ث (${LIB.speedSrc === 'run' ? 'متوسط آخر تشغيل فعلي' : 'من اختبار السرعة'}): نحو <b>${fmtDur((restIds ? restP : est) / r)}</b> من التشغيل المتواصل.` : ' شغّل «اختبار السرعة» لتقدير المدة.');
   const st = LIB.st;
   const resumable = st && !st.finished && Object.keys(st.status).length;
   $('#libStart').textContent = LIB.running ? 'يعمل…' : resumable ? 'متابعة التنزيل الشامل' : 'ابدأ تنزيل المكتبة';
@@ -2321,16 +2361,20 @@ function renderLibDash() {
   const n = st.order.length, vals = Object.values(st.status);
   const done = vals.filter(v => v === 'done').length, bad = vals.filter(libBad).length;
   const left = n - vals.length;
-  const el = (performance.now() - LIB.sessionStart) / 1000;
-  const rateNow = LIB.P ? LIB.P.rate() : 0, rateAvg = LIB.running && el > 5 ? LIB.sessionPages / el : 0;
-  const ppb = st.totals.books ? st.totals.pages / st.totals.books : CAT.avg;
-  const eta = rateAvg > 0 ? left * ppb / rateAvg : NaN;
+  libTick();
+  if (LIB.running && performance.now() - (LIB.sumAt || 0) > 5000) { LIB.sumAt = performance.now(); renderLibSummary(); }   // keep the line above live too
+  const act = LIB.meter ? LIB.meter.active / 1000 : 0;
+  const rateNow = libRate(30000);                                  // the last 30 seconds
+  const rateAvg = act > 5 ? LIB.sessionPages / act : 0;            // this session, pauses excluded
+  const rateRecent = act >= 120 ? libRate(900000) : rateAvg;       // the last 15 minutes: steady, yet follows real changes
+  const remP = libRemainingPages(st);
+  const eta = rateRecent > 0 ? remP / rateRecent : NaN;
   const c = LIB.cur;
   $('#libDash').innerHTML = `
    <div class="dash">
     <div><span>الكتب</span><b>${(done + bad).toLocaleString('en')} / ${n.toLocaleString('en')}</b>${bad ? `<i>منها ${bad} ناقص أو فاشل أو متخطى</i>` : ''}</div>
-    <div><span>السرعة الآن</span><b>${LIB.running ? rateNow.toFixed(1) : '—'}</b><i>${LIB.running ? `صفحة/ث، ${LIB.P ? LIB.P.c : 0} طلبات متزامنة` : 'متوقف'}</i></div>
-    <div><span>المتبقي تقريباً</span><b>${LIB.running ? fmtDur(eta) : '—'}</b><i>متوسط الجلسة ${rateAvg.toFixed(1)} صفحة/ث</i></div>
+    <div><span>السرعة الآن</span><b>${LIB.running ? rateNow.toFixed(1) : '—'}</b><i>${LIB.running ? `صفحة/ث في آخر 30 ث، ${LIB.P ? LIB.P.c : 0} طلبات متزامنة` : 'متوقف'}</i></div>
+    <div><span>المتبقي تقريباً</span><b>${LIB.running ? fmtDur(eta) : '—'}</b><i>${pagesShort(remP)} صفحة، بمعدل آخر 15 د ${rateRecent.toFixed(1)} ص/ث (متوسط الجلسة ${rateAvg.toFixed(1)})</i></div>
     <div><span>كُتب على القرص</span><b>${fmtBytes(st.totals.bytesOut)}</b><i>${st.totals.pages.toLocaleString('en')} صفحة جُلبت</i></div>
    </div>
    ${c ? `<div class="msg">${LIB.paused ? '<b>متوقف مؤقتاً.</b> ' : ''}الآن: <b>${esc(c.title || ('كتاب ' + c.id))}</b> (${esc(sectionOf(c.id))}) — ${esc(c.phase)}${c.total ? ` ${c.done.toLocaleString('en')} / ${c.total.toLocaleString('en')} صفحة` : ''}</div>` : ''}
@@ -2361,25 +2405,47 @@ $('#libPick').onclick = async () => {
 };
 $('#libSpeed').onclick = async () => {
   if (LIB.running || state.runner) { toast('أوقف التنزيل الجاري قبل اختبار السرعة.', 'err'); return; }
-  const btn = $('#libSpeed'); btn.disabled = true;
-  LIB.stop = false; LIB.paused = false;
-  const P = makePacer(S.lib.maxPar);
+  /* a real sample of the work for one minute: whole books picked at random from the selection, prepared and fetched
+     exactly as in the download (contents, verification, moving from book to book); nothing is written to disk */
+  const ids0 = libSelection().filter(id => !(LIB.st && LIB.st.status[id]));
+  if (!ids0.length) { toast('لا كتب في الاختيار لاختبارها: اجلب فهرس المكتبة أو اختر أقساماً.', 'err'); return; }
+  const btn = $('#libSpeed'); btn.disabled = true; $('#libStart').disabled = true;
+  LIB.stop = false; LIB.paused = false; LIB.skip = null;
+  const keep = { st: LIB.st, pages: LIB.sessionPages };
+  LIB.st = { order: [], status: {}, info: {}, finished: true, totals: { pages: 0, books: 0, bytesIn: 0, bytesOut: 0 } }; LIB.sessionPages = 0;
+  const P = makePacer(S.lib.maxPar), needToc = S.lib.out === 'subjects' || !!S.subjMarks;
+  const pick = ids0.slice();
+  for (let i = pick.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pick[i], pick[j]] = [pick[j], pick[i]]; }
+  const LIMIT = 60000, t0 = performance.now();
+  let books = 0, cur = null;
+  const tick = setInterval(() => {
+    const el = (performance.now() - t0) / 1000;
+    if (el * 1000 >= LIMIT && cur) LIB.skip = cur.id;               // time is up: end the book in hand
+    $('#libSum').textContent = `اختبار السرعة (${Math.min(60, Math.round(el))} / 60 ث): ${LIB.sessionPages.toLocaleString('en')} صفحة من ${books + (cur ? 1 : 0)} كتب — ${(LIB.sessionPages / Math.max(1, el)).toFixed(1)} صفحة/ث، ${P.c} طلبات متزامنة…`;
+  }, 400);
   try {
-    let b = state.book;
-    if (!b) { const big = Object.keys(CAT.works).find(id => CAT.works[id].v.some(x => x[2] >= 150)); b = big ? workFromCat(big) : null; }
-    if (!b) throw new Error('افتح كتاباً أولاً، أو اجلب فهرس المكتبة');
-    const vol = b.volumes.slice().sort((x, y) => (b.vpages[y] || 0) - (b.vpages[x] || 0))[0];
-    const n = Math.min(b.vpages[vol] || 1, 200), bs = Math.max(1, S.batch || 25), chunks = [];
-    for (let a1 = 1; a1 <= n; a1 += bs) { const c = []; for (let k = a1; k <= Math.min(n, a1 + bs - 1); k++) c.push(k); chunks.push(c); }
-    let got = 0; const t0 = performance.now();
-    const tick = setInterval(() => { $('#libSum').textContent = `اختبار السرعة: ${got} / ${n} صفحة — ${P.rate().toFixed(1)} صفحة/ث، ${P.c} طلبات متزامنة…`; }, 400);
-    await pool(chunks, P, async c => { const r = await paced(P, () => fetchPages(vidOf(b, vol), c, 3), c.length); if (r.v) got += c.length; });
-    clearInterval(tick);
-    const total = (performance.now() - t0) / 1000;
-    LIB.speed = Math.max(P.rate(), got / total);
-    log(`اختبار السرعة: ${LIB.speed.toFixed(1)} صفحة/ث، ووصل التوازي إلى ${P.c} طلبات (${bs} صفحة في الطلب).`, 's');
+    const list = pick.slice(0, 300), prepOf = id => prepareBook(id, P, needToc).catch(() => null);
+    let next = null;
+    for (let k = 0; k < list.length; k++) {
+      if (performance.now() - t0 >= LIMIT) break;
+      const id = list[k];
+      cur = { id, done: 0, total: 0, phase: '' };
+      const prep = next && next.id === id ? await next.p : await prepOf(id);
+      next = list[k + 1] ? { id: list[k + 1], p: prepOf(list[k + 1]) } : null;   // as in the download: the next book gets ready meanwhile
+      if (prep && !prep.stopped && !prep.error && performance.now() - t0 < LIMIT) { await fetchBookPages(prep, P, cur); books++; }
+      cur = null;
+    }
+    const secs = (performance.now() - t0) / 1000;
+    if (!LIB.sessionPages) throw new Error('لم تصل أي صفحة خلال الاختبار');
+    LIB.speed = LIB.sessionPages / secs; LIB.speedSrc = 'test';
+    IDB.set('kv', 'libSpeed', { r: LIB.speed, src: 'test', at: Date.now() }).catch(() => {});
+    log(`اختبار السرعة: ${LIB.speed.toFixed(1)} صفحة/ث — ${LIB.sessionPages.toLocaleString('en')} صفحة من ${books} كتب في ${Math.round(secs)} ث، بالتحضير والفهارس والتحقق كما في التنزيل الفعلي، ووصل التوازي إلى ${P.c} طلبات.`, 's');
   } catch (e) { toast('تعذّر اختبار السرعة: ' + esc(e.message), 'err'); }
-  btn.disabled = false; renderLibSummary();
+  finally {
+    clearInterval(tick);
+    LIB.st = keep.st; LIB.sessionPages = keep.pages; LIB.skip = null;
+    btn.disabled = false; renderLibSummary();
+  }
 };
 $('#libPause').onclick = () => { LIB.paused = !LIB.paused; log(LIB.paused ? 'تنزيل المكتبة: إيقاف مؤقت' : 'تنزيل المكتبة: متابعة'); renderLibSummary(); renderLibDash(); };
 function libSkip() {
@@ -2421,7 +2487,7 @@ async function libStart() {
     if (prev) prev.forEach(id => { if (st.order.includes(id)) st.status[id] = 'done'; });
     if (!(await ask(`سيبدأ تنزيل ${order.length.toLocaleString('en')} كتاباً إلى المجلد «${LIB.dir.name}».\nقد يستغرق ذلك أياماً؛ أبقِ هذا التبويب مفتوحاً والجهاز يعمل. يمكنك الإيقاف والمتابعة في أي وقت.`, 'ابدأ', false))) { LIB.st = null; return; }
   }
-  LIB.running = true; LIB.stop = false; LIB.paused = false; LIB.sessionStart = performance.now(); LIB.sessionPages = 0;
+  LIB.running = true; LIB.stop = false; LIB.paused = false; LIB.sessionStart = performance.now(); LIB.sessionPages = 0; libMeterReset();
   const P = LIB.P = makePacer(st.opts.maxPar);
   const needToc = st.opts.out === 'subjects' || st.fmt.subjMarks;
   renderLibSummary();
@@ -2496,6 +2562,7 @@ async function libStart() {
     LIB.stop = true;                          // ends the next book's preparation too
     await saveLib(); await writeLibCsv();
     LIB.running = false; LIB.cur = null; clearInterval(LIB.timer);
+    libKeepSpeed();
     renderLibSummary(); renderLibDash();
     const nDone = Object.keys(st.status).length;
     status(st.finished ? `<b>اكتمل تنزيل المكتبة</b>: ${nDone} / ${st.order.length} كتاباً.` : `<b>أُوقف تنزيل المكتبة</b> عند ${nDone} / ${st.order.length} كتاباً.`, nDone / st.order.length * 100);
@@ -2505,6 +2572,7 @@ async function libStart() {
 async function libInit() {
   try { LIB.st = await IDB.get('kv', 'lib'); } catch (e) {}
   try { const h = await IDB.get('kv', 'libDir'); if (h) LIB.dir = h; } catch (e) {}
+  try { const sp = await IDB.get('kv', 'libSpeed'); if (sp && sp.r) { LIB.speed = sp.r; LIB.speedSrc = sp.src; } } catch (e) {}
   renderLibSetup(); renderLibDash();
 }
 
