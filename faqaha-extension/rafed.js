@@ -766,7 +766,7 @@ root.innerHTML = `<style>${CSS}</style>
     <div class="row" style="margin-top:6px"><button class="btn small" id="libPick">اختيار مجلد الحفظ…</button><span class="hint" id="libDirName"></span></div>
     <div class="msg" id="libSum"></div>
     <div class="row" style="margin-top:8px"><button class="btn" id="libSpeed">اختبار السرعة</button><button class="btn primary" id="libStart">ابدأ تنزيل المكتبة</button>
-     <button class="btn" id="libPause" disabled>إيقاف مؤقت</button><button class="btn warn" id="libStop" disabled>إيقاف</button></div>
+     <button class="btn" id="libPause" disabled>إيقاف مؤقت</button><button class="btn" id="libSkip" disabled title="ينتقل إلى الكتاب التالي فوراً؛ ويبقى هذا الكتاب في «إعادة المحاولة»">تخطي هذا الكتاب</button><button class="btn warn" id="libStop" disabled>إيقاف</button></div>
     <div class="row" style="margin-top:6px"><button class="btn small" id="libRetry" hidden></button><button class="btn small warn" id="libReset" hidden>البدء من جديد</button></div>
     <div id="libDash"></div>
    </div></section>
@@ -1346,7 +1346,7 @@ function updateControls() {
   const waiting = state.queue.filter(j => j.status === 'waiting').length;
   $('#qCount').textContent = waiting + (state.runner ? 1 : 0) || '';
   $('#start').textContent = state.runner ? 'أضف إلى قائمة الانتظار' : 'ابدأ الاستخراج';
-  $('#pause').disabled = !state.runner; $('#stop').disabled = !state.runner;
+  $('#pause').disabled = !state.runner; $('#stop').disabled = !state.runner && !libBusy();
   $('#pause').textContent = state.paused ? 'متابعة' : 'إيقاف مؤقت';
   $('#qInfo').textContent = waiting ? `في الانتظار: ${waiting}` : '';
   $('#qRun').disabled = state.runner || !waiting;
@@ -1463,6 +1463,7 @@ $('#pause').onclick = () => {
   if (state.paused && state.current) status(`<b>متوقف مؤقتاً</b>: ${esc(state.current.book.title)} — ${state.current.done} / ${state.current.total}`);
 };
 $('#stop').onclick = async () => {
+  if (!state.current && libBusy()) { libSkip(); return; }   // during the whole-library download it skips the library's current book
   const c = state.current; if (!c) return;
   if (!(await ask(`إلغاء استخراج «${c.book.title}»؟\nما جُلب من صفحات يبقى محفوظاً، و«إعادة المحاولة» تكمل من حيث توقف.`, 'إلغاء الكتاب'))) return;
   if (state.current !== c) return;
@@ -2077,7 +2078,7 @@ $('#rawDl').onclick = async () => {
 };
 
 /* ───────── whole-library download ───────── */
-const LIB = { running: false, paused: false, stop: false, st: null, dir: null, cur: null, P: null, timer: null, sessionStart: 0, sessionPages: 0 };
+const LIB = { running: false, paused: false, stop: false, skip: null, st: null, dir: null, cur: null, P: null, timer: null, sessionStart: 0, sessionPages: 0 };
 const NO_SECTION = 'بلا قسم';
 const LIB_DEFAULTS = { cats: null, folders: 'section', out: 'subjects', order: 'section', skipLog: false, maxPar: 12 };
 S.lib = Object.assign({}, LIB_DEFAULTS, S.lib || {});
@@ -2102,15 +2103,16 @@ function makePacer(max) {
     }
   };
   P.rate = () => P.rateT.length > 2 ? (P.rateT.length - 1) / Math.max(0.001, (P.rateT[P.rateT.length - 1] - P.rateT[0]) / 1000) : 0;
-  P.acquire = async () => {
-    while (P.active >= P.c || performance.now() < P.hold || LIB.paused) { if (LIB.stop) return false; await sleep(40); }
-    if (LIB.stop) return false;
+  P.acquire = async (halt = null) => {
+    const off = () => LIB.stop || (halt && halt());
+    while (P.active >= P.c || performance.now() < P.hold || LIB.paused) { if (off()) return false; await sleep(40); }
+    if (off()) return false;
     P.active++; return true;
   };
   return P;
 }
-async function paced(P, fn, n = 1) {
-  if (!(await P.acquire())) return { stopped: true };
+async function paced(P, fn, n = 1, halt = null) {
+  if (!(await P.acquire(halt))) return { stopped: true };
   const t0 = performance.now();
   try { const v = await fn(); P.record(performance.now() - t0, true, n); return { v }; }
   catch (e) { P.record(0, false); return { err: e }; }
@@ -2135,6 +2137,7 @@ async function prepareBook(id, P, needToc) {
 /* step 2: every page of the book, kept in memory (not in the browser's storage), a batch of pages per request */
 async function fetchBookPages(prep, P, cur) {
   const id = prep.id, b = prep.b;
+  const halt = () => LIB.stop || LIB.skip === id;     // «skip this book» pressed
   const plan = prep.vols.filter(v => prep.R[v]).map(v => ({ vol: v, from: prep.R[v][0], to: prep.R[v][1] }));
   const recs = new Map(prep.mem);
   for (const p of plan) (await IDB.prefix('pages', `${id}|${p.vol}|`)).forEach((v, k) => { if (goodRec(v) && !recs.has(k)) recs.set(k, v); });
@@ -2154,29 +2157,30 @@ async function fetchBookPages(prep, P, cur) {
     }
   };
   await pool(chunks, P, async ch => {
-    const r = await paced(P, () => fetchPages(vidOf(b, ch.v), ch.pages, 3), ch.pages.length);
+    if (halt()) { failed.push(ch); return; }
+    const r = await paced(P, () => fetchPages(vidOf(b, ch.v), ch.pages, 3), ch.pages.length, halt);
     if (r.stopped) return;
     if (r.err) { failed.push(ch); return; }
     took(ch, r.v);
   });
-  if (failed.length && !LIB.stop) {                       // one more, gentle round for batches that failed
+  if (failed.length && !halt()) {                       // one more, gentle round for batches that failed
     const again = failed.splice(0);
     for (const ch of again) {
-      if (LIB.stop) { failed.push(ch); continue; }
+      if (halt()) { failed.push(ch); continue; }
       await sleep(800);
       try { took(ch, await fetchPages(vidOf(b, ch.v), ch.pages, 3)); } catch (e) { failed.push(ch); }
     }
   }
   /* verification, as in a single extraction: missing pages asked for again one by one, blank pages confirmed */
-  for (let round = 1; round <= 3 && !LIB.stop; round++) {
+  for (let round = 1; round <= 3 && !halt(); round++) {
     const todo = [];
     for (const p of plan) for (let pg = p.from; pg <= p.to; pg++) { const k = pageKey(id, p.vol, pg); if (!goodRec(recs.get(k))) todo.push([p.vol, pg, k]); }
     if (!todo.length) break;
     cur.phase = `التحقق من الاكتمال: ${pagesTxt(todo.length)} (الجولة ${round})`;
     if (round > 1) await sleep(3000 * round);
     for (const [v, pg, k] of todo) {
-      if (LIB.stop) break;
-      const r = await paced(P, () => fetchPages(vidOf(b, v), [pg], 3));
+      if (halt()) break;
+      const r = await paced(P, () => fetchPages(vidOf(b, v), [pg], 3), 1, halt);
       if (r.stopped) break;
       const rec = r.v && r.v.get(pg);
       if (rec && rec.k === 'blank') rec.ok = 1;
@@ -2263,6 +2267,8 @@ async function readLibCsv(dir) {
   } catch (e) { return null; }
 }
 const saveLib = () => IDB.set('kv', 'lib', LIB.st).catch(() => {});
+const libBad = v => v === 'failed' || v === 'incomplete' || v === 'skipped';
+function libBusy() { try { return LIB.running; } catch (e) { return false; } }
 
 function libSelection() {
   const cats = new Set(S.lib.cats || libCatsAll());
@@ -2302,17 +2308,18 @@ function renderLibSummary() {
   $('#libStart').textContent = LIB.running ? 'يعمل…' : resumable ? 'متابعة التنزيل الشامل' : 'ابدأ تنزيل المكتبة';
   $('#libStart').disabled = LIB.running;
   $('#libReset').hidden = !resumable || LIB.running;
-  $('#libPause').disabled = !LIB.running; $('#libStop').disabled = !LIB.running;
+  $('#libPause').disabled = !LIB.running; $('#libStop').disabled = !LIB.running; $('#libSkip').disabled = !LIB.running;
+  $('#stop').disabled = !state.runner && !LIB.running;
   $('#libPause').textContent = LIB.paused ? 'متابعة' : 'إيقاف مؤقت';
-  const failed = st ? st.order.filter(id => st.status[id] === 'failed' || st.status[id] === 'incomplete') : [];
+  const failed = st ? st.order.filter(id => libBad(st.status[id])) : [];
   $('#libRetry').hidden = !failed.length || LIB.running;
-  $('#libRetry').textContent = `إعادة محاولة الكتب الناقصة والفاشلة (${failed.length})`;
+  $('#libRetry').textContent = `إعادة محاولة الكتب الناقصة والفاشلة والمتخطاة (${failed.length})`;
   $('#libDirName').textContent = LIB.dir ? 'المجلد: ' + LIB.dir.name : 'لم يُختر مجلد بعد';
 }
 function renderLibDash() {
   const st = LIB.st; if (!st) { $('#libDash').innerHTML = ''; return; }
   const n = st.order.length, vals = Object.values(st.status);
-  const done = vals.filter(v => v === 'done').length, bad = vals.filter(v => v === 'failed' || v === 'incomplete').length;
+  const done = vals.filter(v => v === 'done').length, bad = vals.filter(libBad).length;
   const left = n - vals.length;
   const el = (performance.now() - LIB.sessionStart) / 1000;
   const rateNow = LIB.P ? LIB.P.rate() : 0, rateAvg = LIB.running && el > 5 ? LIB.sessionPages / el : 0;
@@ -2321,7 +2328,7 @@ function renderLibDash() {
   const c = LIB.cur;
   $('#libDash').innerHTML = `
    <div class="dash">
-    <div><span>الكتب</span><b>${(done + bad).toLocaleString('en')} / ${n.toLocaleString('en')}</b>${bad ? `<i>منها ${bad} ناقص أو فاشل</i>` : ''}</div>
+    <div><span>الكتب</span><b>${(done + bad).toLocaleString('en')} / ${n.toLocaleString('en')}</b>${bad ? `<i>منها ${bad} ناقص أو فاشل أو متخطى</i>` : ''}</div>
     <div><span>السرعة الآن</span><b>${LIB.running ? rateNow.toFixed(1) : '—'}</b><i>${LIB.running ? `صفحة/ث، ${LIB.P ? LIB.P.c : 0} طلبات متزامنة` : 'متوقف'}</i></div>
     <div><span>المتبقي تقريباً</span><b>${LIB.running ? fmtDur(eta) : '—'}</b><i>متوسط الجلسة ${rateAvg.toFixed(1)} صفحة/ث</i></div>
     <div><span>كُتب على القرص</span><b>${fmtBytes(st.totals.bytesOut)}</b><i>${st.totals.pages.toLocaleString('en')} صفحة جُلبت</i></div>
@@ -2375,6 +2382,14 @@ $('#libSpeed').onclick = async () => {
   btn.disabled = false; renderLibSummary();
 };
 $('#libPause').onclick = () => { LIB.paused = !LIB.paused; log(LIB.paused ? 'تنزيل المكتبة: إيقاف مؤقت' : 'تنزيل المكتبة: متابعة'); renderLibSummary(); renderLibDash(); };
+function libSkip() {
+  const c = LIB.cur; if (!LIB.running || !c) return;
+  LIB.skip = c.id; LIB.paused = false; c.phase = 'جارٍ التخطي…';
+  NET.penalty = 0;                          // the slowdown that book caused should not carry over to the next one
+  log(`تخطي «${c.title || ('كتاب ' + c.id)}» بطلبك؛ يبقى في «إعادة المحاولة».`);
+  renderLibSummary(); renderLibDash();
+}
+$('#libSkip').onclick = libSkip;
 $('#libStop').onclick = async () => {
   if (!(await ask('إيقاف تنزيل المكتبة؟ ما اكتمل من الكتب محفوظ، والكتاب الجاري يُعاد من أوله عند المتابعة.', 'إيقاف'))) return;
   LIB.stop = true; LIB.paused = false;
@@ -2385,7 +2400,7 @@ $('#libReset').onclick = async () => {
 };
 $('#libRetry').onclick = () => {
   const st = LIB.st; if (!st) return;
-  st.order.forEach(id => { if (st.status[id] === 'failed' || st.status[id] === 'incomplete') delete st.status[id]; });
+  st.order.forEach(id => { if (libBad(st.status[id])) delete st.status[id]; });
   st.finished = false; saveLib(); libStart();
 };
 $('#libStart').onclick = () => libStart();
@@ -2430,18 +2445,22 @@ async function libStart() {
     while (k < list.length && !LIB.stop) {
       const id = list[k];
       const bookT0 = Date.now();
+      LIB.skip = null;
       LIB.cur = { id, title: (CAT.works[id] && CAT.works[id].t) || '', phase: 'تحضير الأجزاء والفهارس…', done: 0, total: 0 };
       const prep = nextPrep && nextPrep.id === id ? await nextPrep.p : await startPrep(id).p;
       nextPrep = list[k + 1] ? startPrep(list[k + 1]) : null;   // the next book gets ready while this one downloads
       if (LIB.stop || prep.stopped) break;
-      if (prep.error) {
+      const skipNote = () => { st.status[id] = 'skipped'; st.info[id] = { t: prep.title || LIB.cur.title, a: prep.author, n: LIB.cur.total, e: 'تُخطّي بطلبك، فلم يُكتب' }; log(`↷ ${prep.title || LIB.cur.title || id}: تُخطّي.`, 'e'); NET.penalty = 0; };
+      if (LIB.skip === id) skipNote();
+      else if (prep.error) {
         st.status[id] = 'failed'; st.info[id] = { e: friendlyError(prep.error) }; st.lastErr = `${id}: ${st.info[id].e}`;
         log(`✗ الكتاب ${id}: ${st.info[id].e}`, 'e');
       } else {
         LIB.cur.title = prep.title; LIB.cur.phase = 'جلب الصفحات';
         const { plan, recs, failed } = await fetchBookPages(prep, P, LIB.cur);
         if (LIB.stop) break;
-        if (failed.length) {                               // an incomplete book is never written
+        if (LIB.skip === id) skipNote();
+        else if (failed.length) {                               // an incomplete book is never written
           st.status[id] = 'incomplete'; st.info[id] = { t: prep.title, a: prep.author, n: LIB.cur.total, e: `ناقص ${pagesTxt(failed.length)} (${missList(prep.b, failed)})، فلم يُكتب` };
           st.lastErr = `${prep.title}: ${st.info[id].e}`; log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
         } else try {
