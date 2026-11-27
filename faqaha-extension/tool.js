@@ -630,7 +630,7 @@ root.innerHTML = `<style>${CSS}</style>
   <button class="icon" id="close" title="إغلاق" aria-label="إغلاق">×</button>
  </header>
  <div class="strip"></div>
- <div class="sites" aria-label="المواقع المدعومة"><span class="sl">المواقع المدعومة:</span><a href="https://ar.lib.eshia.ir/" target="_blank" class="cur" aria-current="page" title="أنت هنا">● مكتبة الفقاهة</a><a href="https://www.sistani.org/arabic/book/fatwa/" target="_blank" class="" title="افتح موقع السيد السيستاني">موقع السيد السيستاني</a><a href="https://ablibrary.net/" target="_blank" class="" title="افتح مكتبة أهل البيت">مكتبة أهل البيت</a><a href="https://books.rafed.net/" target="_blank" class="" title="افتح مكتبة رافد">مكتبة رافد</a></div>
+ <div class="sites" aria-label="المواقع المدعومة"><span class="sl">المواقع المدعومة:</span><a href="https://ar.lib.eshia.ir/" target="_blank" class="cur" aria-current="page" title="أنت هنا">● مكتبة الفقاهة</a><a href="https://www.sistani.org/arabic/book/fatwa/" target="_blank" class="" title="افتح موقع السيد السيستاني">موقع السيد السيستاني</a><a href="https://ablibrary.net/" target="_blank" class="" title="افتح مكتبة أهل البيت">مكتبة أهل البيت</a><a href="https://books.rafed.net/" target="_blank" class="" title="افتح مكتبة رافد">مكتبة رافد</a><a href="https://shamela.ws/" target="_blank" class="" title="افتح المكتبة الشاملة">المكتبة الشاملة</a></div>
  <nav role="tablist">
   <button role="tab" data-tab="ex" aria-selected="true">الاستخراج</button>
   <button role="tab" data-tab="cat" aria-selected="false">فهرس المكتبة</button>

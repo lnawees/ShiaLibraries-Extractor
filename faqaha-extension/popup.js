@@ -5,6 +5,7 @@ const SITES = [
   { re: /^https:\/\/(www\.)?sistani\.(org|com)\//, file: 'sistani.js' },
   { re: /^https:\/\/(www\.)?ablibrary\.net\//, file: 'ablibrary.js' },
   { re: /^https:\/\/books\.rafed\.net\//, file: 'rafed.js' },
+  { re: /^https:\/\/(www\.)?shamela\.ws\//, file: 'shamela.js' },
 ];
 document.getElementById('ver').textContent = 'الإصدار ' + chrome.runtime.getManifest().version;
 const showList = () => { document.getElementById('busy').hidden = true; document.getElementById('list').hidden = false; };
