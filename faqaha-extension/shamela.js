@@ -112,7 +112,7 @@ async function getRaw(url, opts, retries) {
   throw new Error(err ? err.message : 'فشل الجلب');
 }
 async function getDoc(url, retries = S.retries) {
-  const r = await getRaw(url, { credentials: 'same-origin' }, retries);
+  const r = await getRaw(url, { credentials: 'same-origin', cache: 'no-store' }, retries);   // always from the site: a page from Chrome's cache would make the speed control think the site is 50 times faster
   return r ? new DOMParser().parseFromString(UTF8.decode(r.u8), 'text/html') : null;
 }
 const AR = { '٠': 0, '١': 1, '٢': 2, '٣': 3, '٤': 4, '٥': 5, '٦': 6, '٧': 7, '٨': 8, '٩': 9 };
@@ -2057,7 +2057,7 @@ function makePacer(max) {
     if (!ok) { P.c = Math.max(P.min, Math.floor(P.c * 0.6)); P.hold = now + 4000; P.lat = []; return; }
     for (let k = 0; k < n; k++) P.rateT.push(now);
     while (P.rateT.length > 2 && now - P.rateT[0] > 30000) P.rateT.shift();
-    P.lat.push(ms);
+    P.lat.push(ms / Math.max(1, n));      // per page: a check of one page must not look 4 times faster than a batch of 4
     if (P.lat.length >= 12) {
       const med = P.lat.slice().sort((a, b) => a - b)[6];
       P.meds.push(med); if (P.meds.length > 20) P.meds.shift();
