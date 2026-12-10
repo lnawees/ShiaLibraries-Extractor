@@ -2501,7 +2501,7 @@ async function libOutageWait() {
   }
   LIB.note = '';
   if (LIB.stop) return false;
-  NET.penalty = 0;
+  NET.penalty = 0; LIB.cutEnd = Date.now();
   const P = LIB.P; if (P) { P.c = Math.max(P.c, Math.min(P.max, 4)); P.hold = 0; P.lat = []; }
   log(`عاد الاتصال بالموقع بعد ${fmtDur((Date.now() - t0) / 1000)}، ويُعاد الكتاب الذي انقطع.`, 's');
   return true;
@@ -2544,7 +2544,7 @@ async function libRun() {
   log(`بدء تنزيل المكتبة: ${st.order.length} كتاباً، المتبقي ${st.order.length - Object.keys(st.status).length}.`);
   const pending = () => st.order.filter(id => !st.status[id]);
   let nextPrep = null;
-  const startPrep = id => ({ id, p: prepareBook(id, P, needToc).then(x => x, e => ({ id, error: e })) });
+  const startPrep = id => ({ id, t: Date.now(), p: prepareBook(id, P, needToc).then(x => x, e => ({ id, error: e })) });
   try {
     for (let pass = 0; pass <= LIB_RETRY_WAITS.length && !LIB.stop; pass++) {
     if (pass) {
@@ -2565,15 +2565,17 @@ async function libRun() {
       const bookT0 = Date.now();
       LIB.skip = null;
       LIB.cur = { id, title: (CAT.works[id] && CAT.works[id].t) || '', phase: 'تحضير الأجزاء والفهارس…', done: 0, total: 0 };
-      const prep = nextPrep && nextPrep.id === id ? await nextPrep.p : await startPrep(id).p;
+      const pp = nextPrep && nextPrep.id === id ? nextPrep : startPrep(id), prep = await pp.p;
       nextPrep = list[k + 1] ? startPrep(list[k + 1]) : null;   // the next book gets ready while this one downloads
       if (LIB.stop || prep.stopped) break;
       if (kept && kept.id === id && !prep.error) prep.mem = kept.recs;    // the pages that came before the cut are not asked again
       kept = null;
       const skipNote = () => { st.status[id] = 'skipped'; st.info[id] = { t: prep.title || LIB.cur.title, a: prep.author, n: LIB.cur.total, e: 'تُخطّي بطلبك، فلم يُكتب' }; log(`↷ ${prep.title || LIB.cur.title || id}: تُخطّي.`, 'e'); NET.penalty = 0; };
-      /* a failure while the internet or the site is down: wait for it, then the same book again (at most 5 times in a row) */
+      /* a failure while the internet or the site is (or was, since this book began) down: wait for it, then the same
+         book again, at most 5 times in a row */
       const cut = async () => {
-        if (cuts >= 5 || !(await libOutage())) return false;
+        if (cuts >= 5) return false;
+        if (!(await libOutage()) && !(LIB.cutEnd && LIB.cutEnd >= pp.t)) return false;
         cuts++; nextPrep = null; return true;
       };
       if (LIB.skip === id) skipNote();
