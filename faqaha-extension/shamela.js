@@ -2308,8 +2308,7 @@ function renderLibSummary() {
   const restP = restIds ? restIds.reduce((n, id) => n + (libPagesOf(id) || libAvgPages()), 0) : 0;
   const est = ids.reduce((n, id) => n + libPagesOf(id), 0);
   const estTxt = est >= 1e6 ? `${(est / 1e6).toFixed(2)} مليون صفحة` : `${Math.round(est).toLocaleString('en')} صفحة`;
-  if (LIB.starting) return;                       // the catalogue's progress is shown here meanwhile
-  $('#libSum').innerHTML = !Object.keys(CAT.works).length ? '' : `${libAll() ? 'المكتبة كاملة' : 'المختار'}: <b>${ids.length.toLocaleString('en')}</b> كتاباً، ${estTxt}.` +
+  if (!LIB.starting) $('#libSum').innerHTML = !Object.keys(CAT.works).length ? '' :      // (while starting, the catalogue's progress is shown there) `${libAll() ? 'المكتبة كاملة' : 'المختار'}: <b>${ids.length.toLocaleString('en')}</b> كتاباً، ${estTxt}.` +
     (restIds ? ` المتبقي منها: <b>${restIds.length.toLocaleString('en')}</b> كتاباً، ${pagesShort(restP)} صفحة.` : '') +
     (r && !LIB.running ? ` بسرعة ${r.toFixed(1)} صفحة/ث (${LIB.speedSrc === 'run' ? 'متوسط آخر تشغيل فعلي' : 'من اختبار السرعة'}): نحو <b>${fmtDur((restIds ? restP : est) / r)}</b> من التشغيل المتواصل.` : '');
   const st = LIB.st;
@@ -2347,7 +2346,7 @@ function renderLibDash() {
     <div><span>كُتب على القرص</span><b>${fmtBytes(st.totals.bytesOut)}</b><i>${st.totals.pages.toLocaleString('en')} صفحة جُلبت</i></div>
    </div>
    ${c ? `<div class="msg">${LIB.paused ? '<b>متوقف مؤقتاً.</b> ' : ''}الآن: <b>${esc(c.title || ('كتاب ' + c.id))}</b> (${esc(sectionOf(c.id))}) — ${esc(c.phase)}${c.total ? ` ${c.done.toLocaleString('en')} / ${c.total.toLocaleString('en')} صفحة` : ''}</div>` : ''}
-   ${LIB.note ? `<div class="msg"><b>${esc(LIB.note)}</b></div>` : ''}
+   ${LIB.note ? `<div class="msg"><b>${esc(typeof LIB.note === 'function' ? LIB.note() : LIB.note)}</b></div>` : ''}
    ${st.lastErr ? `<div class="msg">آخر خطأ: ${esc(st.lastErr)}</div>` : ''}`;
   if (LIB.running && c) status(`<b>تنزيل المكتبة</b>: ${done + bad} / ${n} كتاباً — ${esc(c.title || '')} ${c.total ? c.done + '/' + c.total : ''} — ${rateNow.toFixed(1)} ص/ث`, (done + bad) / n * 100);
 }
@@ -2494,8 +2493,8 @@ async function libOutageWait() {
   if (await siteUp()) return false;
   const t0 = Date.now();
   log('انقطع الاتصال بالموقع؛ يتابع التنزيل وحده عند عودته.', 'e');
+  LIB.note = () => `انقطع الاتصال بالموقع منذ ${fmtElapsed(Date.now() - t0)}؛ يتابع وحده عند عودته.`;
   while (!LIB.stop) {
-    LIB.note = `انقطع الاتصال بالموقع منذ ${fmtDur((Date.now() - t0) / 1000)}؛ يتابع وحده عند عودته.`;
     if (!(await libWait(30000))) break;
     if (await siteUp()) break;
   }
@@ -2503,7 +2502,7 @@ async function libOutageWait() {
   if (LIB.stop) return false;
   NET.penalty = 0; LIB.cutEnd = Date.now();
   const P = LIB.P; if (P) { P.c = Math.max(P.c, Math.min(P.max, 4)); P.hold = 0; P.lat = []; }
-  log(`عاد الاتصال بالموقع بعد ${fmtDur((Date.now() - t0) / 1000)}، ويُعاد الكتاب الذي انقطع.`, 's');
+  log(`عاد الاتصال بالموقع بعد ${fmtElapsed(Date.now() - t0)}.`, 's');
   return true;
 }
 
