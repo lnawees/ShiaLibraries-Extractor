@@ -2106,7 +2106,9 @@ async function fetchBookPages(prep, P, cur) {
   const plan = prep.vols.filter(v => prep.R[v]).map(v => ({ vol: v, from: prep.R[v][0], to: prep.R[v][1] }));
   const recs = new Map(prep.mem);
   for (const p of plan) (await IDB.prefix('pages', `${id}|${p.vol}|`)).forEach((v, k) => { if (goodRec(v) && !recs.has(k)) recs.set(k, v); });
-  const bs = Math.max(1, Math.min(200, S.batch || 25)), chunks = [];
+  /* the site sends one page per request, so a batch is only pages asked one after another in one slot of the pacer:
+     small batches let even a short book use every slot (a batch of 25 left a 150-page book with 6 requests at a time) */
+  const bs = Math.max(1, Math.min(4, S.batch || 25)), chunks = [];
   for (const p of plan) for (let pg = p.from; pg <= p.to; pg++) {
     if (recs.has(pageKey(id, p.vol, pg))) continue;
     const c = chunks[chunks.length - 1];
@@ -2307,7 +2309,7 @@ function renderLibSummary() {
   if (LIB.starting) return;                       // the catalogue's progress is shown here meanwhile
   $('#libSum').innerHTML = !Object.keys(CAT.works).length ? '' : `${libAll() ? 'المكتبة كاملة' : 'المختار'}: <b>${ids.length.toLocaleString('en')}</b> كتاباً، ${estTxt}.` +
     (restIds ? ` المتبقي منها: <b>${restIds.length.toLocaleString('en')}</b> كتاباً، ${pagesShort(restP)} صفحة.` : '') +
-    (r ? ` بسرعة ${r.toFixed(1)} صفحة/ث (${LIB.speedSrc === 'run' ? 'متوسط آخر تشغيل فعلي' : 'من اختبار السرعة'}): نحو <b>${fmtDur((restIds ? restP : est) / r)}</b> من التشغيل المتواصل.` : ' شغّل «اختبار السرعة» لتقدير المدة.');
+    (r && !LIB.running ? ` بسرعة ${r.toFixed(1)} صفحة/ث (${LIB.speedSrc === 'run' ? 'متوسط آخر تشغيل فعلي' : 'من اختبار السرعة'}): نحو <b>${fmtDur((restIds ? restP : est) / r)}</b> من التشغيل المتواصل.` : '');
   const st = LIB.st;
   const resumable = st && !st.finished && Object.keys(st.status).length;
   $('#libStart').textContent = LIB.running ? 'يعمل…' : LIB.starting ? 'جارٍ التحضير…' : resumable ? 'متابعة تنزيل المكتبة' : libAll() ? 'تنزيل المكتبة كاملة' : 'تنزيل الأقسام المختارة';
