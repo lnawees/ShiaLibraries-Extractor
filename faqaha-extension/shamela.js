@@ -98,14 +98,16 @@ async function getRaw(url, opts, retries) {
   let err;
   for (let a = 0; a < Math.max(1, retries); a++) {
     if (NET.penalty) await sleep(NET.penalty);
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 60000);   // a stalled connection never hangs the run
     try {
-      const r = await fetch(url, opts);
+      const r = await fetch(url, Object.assign({ signal: ac.signal }, opts));
       if (r.status === 404) { NET.penalty = Math.max(0, NET.penalty - 100); return null; }
       if (!r.ok) { const e = new Error(r.status === 403 || r.status === 429 ? `HTTP ${r.status} (الموقع رفض الطلب؛ خفّف السرعة أو انتظر قليلاً)` : 'HTTP ' + r.status); e.http = r.status; throw e; }
       const ct = r.headers.get('content-type') || '', u8 = new Uint8Array(await r.arrayBuffer());
       NET.penalty = Math.max(0, NET.penalty - 100);
       return { ct, u8 };
-    } catch (e) { err = e; NET.penalty = Math.min(8000, NET.penalty ? NET.penalty * 2 : 500); await sleep(1500 * (a + 1)); }
+    } catch (e) { err = e.name === 'AbortError' ? new Error('لم يردّ الموقع خلال دقيقة') : e; NET.penalty = Math.min(8000, NET.penalty ? NET.penalty * 2 : 500); await sleep(1500 * (a + 1)); }
+    finally { clearTimeout(tm); }
   }
   throw new Error(err ? err.message : 'فشل الجلب');
 }
@@ -149,15 +151,18 @@ function pageText(doc) {
   out.k = out.b || out.f ? 'text' : 'blank';
   return out;
 }
-/* a page's navigation: «<<» the book's first page, «>>» its last, and the «ج:» menu (each volume's first page) */
+/* a page's navigation: the book's first page, its last, and the «ج» menu (each volume's first page).
+   The site's pager since December 2026: links titled «الصفحة الأولى» / «الصفحة الأخيرة»; before it: «<<» / «>>» buttons. */
 function pageNav(doc) {
   const nav = { first: 0, last: 0, vols: [] };
-  doc.querySelectorAll('a.btn-3d[href]').forEach(a => {
-    const t = a.textContent.replace(/ /g, ' ').trim(), n = pageOfHref(a.getAttribute('href'));
-    if (t === '<<' && !nav.first) nav.first = n;
-    if (t === '>>' && !nav.last) nav.last = n;
+  doc.querySelectorAll('a[href*="/book/"]').forEach(a => {
+    const n = pageOfHref(a.getAttribute('href')); if (!n) return;
+    const t = a.textContent.replace(/ /g, ' ').trim(), lab = (a.getAttribute('aria-label') || a.getAttribute('title') || '').trim();
+    if ((lab === 'الصفحة الأولى' || (t === '<<' && a.classList.contains('btn-3d'))) && !nav.first) nav.first = n;
+    if ((lab === 'الصفحة الأخيرة' || (t === '>>' && a.classList.contains('btn-3d'))) && !nav.last) nav.last = n;
   });
-  const menu = [...doc.querySelectorAll('ul.dropdown-menu')].find(m => m.querySelector('a[href*="/book/"]'));
+  const menus = [...doc.querySelectorAll('ul.dropdown-menu')].filter(m => m.querySelector('a[href*="/book/"]'));
+  const menu = menus.find(m => /رقم الجزء/.test((m.querySelector('.dropdown-header') || {}).textContent || '') || m.closest('.pager')) || menus[0];
   if (menu) menu.querySelectorAll('a[href]').forEach(a => { const n = pageOfHref(a.getAttribute('href')); if (n && !nav.vols.some(v => v[1] === n)) nav.vols.push([oneLine(a.textContent), n]); });
   return nav;
 }
@@ -170,7 +175,7 @@ function tocList(ul) {
     if (li.tagName !== 'LI') continue;
     const e = { t: '', p: 0, x: null, k: [] };
     for (const c of li.children) {
-      if (c.tagName === 'A' && c.classList.contains('exp_bu')) e.x = c.getAttribute('data-id');
+      if (c.classList.contains('exp_bu')) e.x = c.getAttribute('data-id');             // <button> since December 2026, <a> before
       else if (c.tagName === 'A' && !e.t) { const p = pageOfHref(c.getAttribute('href')); if (p) { e.t = oneLine(c.textContent); e.p = p; } }
       else if (c.tagName === 'UL') e.k.push(...tocList(c));
     }
@@ -203,7 +208,7 @@ async function apiBook(id, retries = S.retries) {
   if (BOOKC[id]) return BOOKC[id];
   const doc = await getDoc(`${SITE}/book/${id}`, retries);
   if (!doc) return null;
-  const head = doc.querySelector('section.page-header'), h1 = head && head.querySelector('h1'), nass = doc.querySelector('div.nass');
+  const head = doc.querySelector('section.page-head, section.page-header'), h1 = head && head.querySelector('h1'), nass = doc.querySelector('div.nass');
   if (!h1 || !nass) throw new Error('وصلت صفحة غير مفهومة من الموقع');
   const det = nass.querySelector('div[style*="line-height"]');
   const c = cardInfo(det ? cardLines(det) : []);
@@ -491,6 +496,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--link);width:16px;heigh
 .btn:hover{border-color:var(--link)}
 .btn.primary{background:var(--btnP);border-color:var(--btnP);color:var(--btnPFg)}
 .btn.primary:hover{background:var(--btnPHi)}
+#libStart{font-size:15px;padding:10px 22px}
 .btn.warn{color:var(--red);border-color:var(--btnWarnB)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.small{padding:3px 10px;font-size:12.5px}
@@ -737,15 +743,14 @@ root.innerHTML = `<style>${CSS}</style>
   </div>
 
    <div data-pane="cat" hidden>
-    <section><h3>بحث في كتب المكتبة</h3><div class="in">
-     <div class="row"><input id="q" class="grow" placeholder="عنوان، مؤلف، ناشر، أو رقم"><select id="catSel"><option value="">كل الأقسام</option></select></div>
-     <div class="stat" id="catStat"></div>
-    </div>
-    <div class="results" id="results"></div>
-    <div class="in"><button class="btn small" id="more" hidden>عرض المزيد</button></div>
-    </section>
    <section id="libSec"><h3>تنزيل المكتبة كاملة</h3><div class="in">
-    <div class="lbl" style="margin-bottom:4px">الأقسام</div>
+    <div class="row"><button class="btn primary" id="libStart">تنزيل المكتبة كاملة</button><span class="hint" id="libDirName"></span></div>
+    <div class="row" style="margin-top:8px"><button class="btn" id="libPause" disabled>إيقاف مؤقت</button><button class="btn" id="libSkip" disabled title="ينتقل إلى الكتاب التالي فوراً؛ ويبقى هذا الكتاب في «إعادة المحاولة»">تخطي هذا الكتاب</button><button class="btn warn" id="libStop" disabled>إيقاف</button></div>
+    <div class="msg" id="libSum"></div>
+    <div id="libDash"></div>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="libRetry" hidden></button><button class="btn small warn" id="libReset" hidden>البدء من جديد</button></div>
+    <details id="libOpts"><summary>خيارات</summary>
+    <div class="lbl" style="margin:6px 0 4px">الأقسام</div>
     <div class="cats" id="libCats"></div>
     <div class="row" style="margin:4px 0 8px"><button class="btn small" id="libAllCats">كل الأقسام</button><button class="btn small" id="libNoCats">لا شيء</button></div>
     <div class="grid2">
@@ -764,14 +769,17 @@ root.innerHTML = `<style>${CSS}</style>
       <label><input type="checkbox" data-libk="skipLog"> تخطي الكتب الموجودة في السجل</label>
       <label>أقصى طلبات متزامنة <input type="number" data-libk="maxPar" min="1" max="24"></label></div>
     </div>
-    <p class="hint">يُستعمل «تنسيق النص» من إعدادات الاستخراج. لا يُكتب كتاب إلا كاملاً (كل صفحة بنصها أو فارغة في الأصل)، والناقص يُعاد تلقائياً مرة ثم يبقى في «إعادة المحاولة». كل كتاب يُكتب في المجلد فور اكتماله، ويحفظ ملف library-progress.csv حالة كل كتاب، فيمكن الإيقاف والمتابعة ولو بعد أيام.</p>
-    <div class="row" style="margin-top:6px"><button class="btn small" id="libPick">اختيار مجلد الحفظ…</button><span class="hint" id="libDirName"></span></div>
-    <div class="msg" id="libSum"></div>
-    <div class="row" style="margin-top:8px"><button class="btn" id="libSpeed">اختبار السرعة</button><button class="btn primary" id="libStart">ابدأ تنزيل المكتبة</button>
-     <button class="btn" id="libPause" disabled>إيقاف مؤقت</button><button class="btn" id="libSkip" disabled title="ينتقل إلى الكتاب التالي فوراً؛ ويبقى هذا الكتاب في «إعادة المحاولة»">تخطي هذا الكتاب</button><button class="btn warn" id="libStop" disabled>إيقاف</button></div>
-    <div class="row" style="margin-top:6px"><button class="btn small" id="libRetry" hidden></button><button class="btn small warn" id="libReset" hidden>البدء من جديد</button></div>
-    <div id="libDash"></div>
+    <p class="hint">يُستعمل «تنسيق النص» من إعدادات الاستخراج. لا يُكتب كتاب إلا كاملاً، والناقص يُعاد تلقائياً بعد 30 ثانية ثم بعد 10 دقائق ثم بعد ساعة. ملف library-progress.csv في المجلد يحفظ حالة كل كتاب.</p>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="libPick">تغيير مجلد الحفظ…</button><button class="btn small" id="libSpeed">اختبار السرعة</button></div>
+    </details>
    </div></section>
+    <section><h3>بحث في كتب المكتبة</h3><div class="in">
+     <div class="row"><input id="q" class="grow" placeholder="عنوان، مؤلف، ناشر، أو رقم"><select id="catSel"><option value="">كل الأقسام</option></select></div>
+     <div class="stat" id="catStat"></div>
+    </div>
+    <div class="results" id="results"></div>
+    <div class="in"><button class="btn small" id="more" hidden>عرض المزيد</button></div>
+    </section>
     <section><h3>فهرس المكتبة</h3><div class="in">
      <p class="hint" style="margin:0 0 8px">يُجلب الفهرس من «أقسام المكتبة» في الموقع نفسه (40 قسماً، كل قسم بكتبه وعدد صفحاتها) ويُحفظ في المتصفح، ويُقارَن عدد كل قسم بالعدد الذي يذكره الموقع. الكتاب في الموقع رقم واحد بكل أجزائه. حدّثه متى شئت ليظهر ما أُضيف إلى المكتبة.</p>
      <div class="row"><button class="btn primary" id="catFetch">جلب الفهرس من الموقع</button><span class="hint" id="catInfo"></span></div>
@@ -1070,10 +1078,11 @@ async function loadToc(id, vol) {
   const d = await apiBook(id);
   const first = splitVid(vid)[1], last = first + (b.vpages[vol] || 1) - 1, multi = b.volumes.length > 1, entries = [];
   const walk = async (list, end, lv, top) => {
+    const need = list.filter((e, i) => !e.k.length && e.x && (i + 1 < list.length ? list[i + 1].p : end) > first && e.p <= last);
+    for (let j = 0; j < need.length; j += 4) await Promise.all(need.slice(j, j + 4).map(async e => { e.k = await tocBranch(id, e.x); }));
     for (let i = 0; i < list.length; i++) {
       const e = list[i], stop = i + 1 < list.length ? list[i + 1].p : end;
       if (stop <= first || e.p > last) continue;              // nothing of this branch is in the volume
-      if (!e.k.length && e.x) e.k = await tocBranch(id, e.x);
       const skip = multi && top && isVolHead(e.t);
       if (!skip && e.p >= first && e.p <= last) entries.push({ t: e.t, vol, page: e.p - first + 1, pl: '', lv: Math.min(lv, 6) });
       await walk(e.k, stop, skip ? lv : lv + 1, false);
@@ -1900,8 +1909,11 @@ async function listSections() {
   const out = [];
   doc.querySelectorAll('a[href*="/category/"]').forEach(a => {
     const m = (a.getAttribute('href') || '').match(/\/category\/(\d+)\/?$/); if (!m) return;
-    const t = oneLine(a.textContent), mm = toLatin(t).match(/^\s*\d+\s*[.\-]\s*(.+?)\s*(\d+)\s*$/);
-    if (!out.some(x => x[0] === +m[1])) out.push([+m[1], mm ? mm[1] : t, mm ? +mm[2] : 0]);
+    if (out.some(x => x[0] === +m[1])) return;
+    const nm = a.querySelector('.cat-name'), nu = a.querySelector('.cat-num');              // since December 2026
+    if (nm) { out.push([+m[1], oneLine(nm.textContent), nu ? firstNum(nu.textContent) : 0]); return; }
+    const t = oneLine(a.textContent), mm = toLatin(t).match(/^\s*(?:\d+\s*[.\-]\s*)?(.+?)\s*(\d+)\s*(?:كتابا?|كتب)?\s*$/);
+    out.push([+m[1], mm ? mm[1] : t, mm ? +mm[2] : 0]);
   });
   return out;
 }
@@ -1910,7 +1922,7 @@ async function listSection(n, name) {
   const doc = await getDoc(`${SITE}/category/${n}`, 6);
   if (!doc) return null;
   const out = [];
-  doc.querySelectorAll('div.book_item').forEach(it => {
+  doc.querySelectorAll('.book_item').forEach(it => {               // <li> since December 2026, <div> before
     const a = it.querySelector('a.book_title[href]'); if (!a) return;
     const m = (a.getAttribute('href') || '').match(/\/book\/(\d+)/); if (!m) return;
     const au = it.querySelector('a[href*="/author/"]'), des = it.querySelector('p.des');
@@ -1926,19 +1938,21 @@ async function fetchCatalog() {
   try {
     const secs = await listSections();
     if (!secs.length) throw new Error('لم تصل أقسام المكتبة من الموقع');
-    const total = secs.reduce((n, x) => n + x[2], 0), lists = new Map(), failed = [];
-    let done = 0;
+    const total = secs.reduce((n, x) => n + x[2], 0), lists = new Map(), failed = [], tried = new Set();
+    let empty = 0;
     const one = async sec => {
-      try { const r = await listSection(sec[0], sec[1]); if (r && r.length) lists.set(sec[0], r); else failed.push(sec); }
+      try { const r = await listSection(sec[0], sec[1]); if (r && r.length) lists.set(sec[0], r); else { failed.push(sec); if (r) empty++; } }
       catch (e) { failed.push(sec); }
-      done++;
+      tried.add(sec[0]);
       const got = [...lists.values()].reduce((n, l) => n + l.length, 0);
-      const t = `جلب الفهرس: قسم ${done} / ${secs.length} — ${got.toLocaleString('en')}${total ? ' / ' + total.toLocaleString('en') : ''} كتاباً`;
-      status(t, done / secs.length * 100); $('#catStat').textContent = t + '…';
+      const t = `جلب الفهرس: قسم ${tried.size} / ${secs.length} — ${got.toLocaleString('en')}${total ? ' / ' + total.toLocaleString('en') : ''} كتاباً`;
+      status(t, tried.size / secs.length * 100); $('#catStat').textContent = t + '…';
+      if (LIB.starting) $('#libSum').textContent = t + '…';
       if (S.delayMs) await sleep(S.delayMs);
     };
     let i = 0;
     await Promise.all(Array.from({ length: 3 }, async () => { while (i < secs.length && !state.stopCrawl) await one(secs[i++]); }));
+    if (!lists.size && empty >= secs.length) throw new Error('وصلت صفحات الأقسام لكن لم يُفهم منها أي كتاب؛ ربما غيّر الموقع صفحاته، فحدّث الإضافة');
     for (let round = 1; failed.length && round <= 3 && !state.stopCrawl; round++) {      // sections that failed or came empty, again
       await sleep(2000 * round);
       const again = failed.splice(0);
@@ -2032,6 +2046,7 @@ const LIB_DEFAULTS = { cats: null, folders: 'section', out: 'subjects', order: '
 S.lib = Object.assign({}, LIB_DEFAULTS, S.lib || {});
 const sectionOf = id => { const b = CAT.works[id]; return (b && b.c && b.c[0]) || NO_SECTION; };
 const libCatsAll = () => CAT.cats.concat(NO_SECTION);
+const libAll = () => { const c = S.lib.cats; return !c || libCatsAll().every(x => c.includes(x)); };
 
 /* adaptive speed: more parallel requests while the site answers quickly, fewer as soon as it slows down or errs */
 function makePacer(max) {
@@ -2289,13 +2304,14 @@ function renderLibSummary() {
   const restP = restIds ? restIds.reduce((n, id) => n + (libPagesOf(id) || libAvgPages()), 0) : 0;
   const est = ids.reduce((n, id) => n + libPagesOf(id), 0);
   const estTxt = est >= 1e6 ? `${(est / 1e6).toFixed(2)} مليون صفحة` : `${Math.round(est).toLocaleString('en')} صفحة`;
-  $('#libSum').innerHTML = (Object.keys(CAT.works).length ? '' : '<b>اجلب فهرس المكتبة أولاً</b> (في أسفل هذا التبويب). ') + `المختار: <b>${ids.length.toLocaleString('en')}</b> كتاباً، ${estTxt}.` +
+  if (LIB.starting) return;                       // the catalogue's progress is shown here meanwhile
+  $('#libSum').innerHTML = !Object.keys(CAT.works).length ? '' : `${libAll() ? 'المكتبة كاملة' : 'المختار'}: <b>${ids.length.toLocaleString('en')}</b> كتاباً، ${estTxt}.` +
     (restIds ? ` المتبقي منها: <b>${restIds.length.toLocaleString('en')}</b> كتاباً، ${pagesShort(restP)} صفحة.` : '') +
     (r ? ` بسرعة ${r.toFixed(1)} صفحة/ث (${LIB.speedSrc === 'run' ? 'متوسط آخر تشغيل فعلي' : 'من اختبار السرعة'}): نحو <b>${fmtDur((restIds ? restP : est) / r)}</b> من التشغيل المتواصل.` : ' شغّل «اختبار السرعة» لتقدير المدة.');
   const st = LIB.st;
   const resumable = st && !st.finished && Object.keys(st.status).length;
-  $('#libStart').textContent = LIB.running ? 'يعمل…' : resumable ? 'متابعة التنزيل الشامل' : 'ابدأ تنزيل المكتبة';
-  $('#libStart').disabled = LIB.running;
+  $('#libStart').textContent = LIB.running ? 'يعمل…' : LIB.starting ? 'جارٍ التحضير…' : resumable ? 'متابعة تنزيل المكتبة' : libAll() ? 'تنزيل المكتبة كاملة' : 'تنزيل الأقسام المختارة';
+  $('#libStart').disabled = LIB.running || !!LIB.starting;
   $('#libReset').hidden = !resumable || LIB.running;
   $('#libPause').disabled = !LIB.running; $('#libStop').disabled = !LIB.running; $('#libSkip').disabled = !LIB.running;
   $('#stop').disabled = !state.runner && !LIB.running;
@@ -2303,7 +2319,7 @@ function renderLibSummary() {
   const failed = st ? st.order.filter(id => libBad(st.status[id])) : [];
   $('#libRetry').hidden = !failed.length || LIB.running;
   $('#libRetry').textContent = `إعادة محاولة الكتب الناقصة والفاشلة والمتخطاة (${failed.length})`;
-  $('#libDirName').textContent = LIB.dir ? 'المجلد: ' + LIB.dir.name : 'لم يُختر مجلد بعد';
+  $('#libDirName').textContent = LIB.dir ? 'المجلد: ' + LIB.dir.name : '';
 }
 function renderLibDash() {
   const st = LIB.st; if (!st) { $('#libDash').innerHTML = ''; return; }
@@ -2327,6 +2343,7 @@ function renderLibDash() {
     <div><span>كُتب على القرص</span><b>${fmtBytes(st.totals.bytesOut)}</b><i>${st.totals.pages.toLocaleString('en')} صفحة جُلبت</i></div>
    </div>
    ${c ? `<div class="msg">${LIB.paused ? '<b>متوقف مؤقتاً.</b> ' : ''}الآن: <b>${esc(c.title || ('كتاب ' + c.id))}</b> (${esc(sectionOf(c.id))}) — ${esc(c.phase)}${c.total ? ` ${c.done.toLocaleString('en')} / ${c.total.toLocaleString('en')} صفحة` : ''}</div>` : ''}
+   ${LIB.note ? `<div class="msg"><b>${esc(LIB.note)}</b></div>` : ''}
    ${st.lastErr ? `<div class="msg">آخر خطأ: ${esc(st.lastErr)}</div>` : ''}`;
   if (LIB.running && c) status(`<b>تنزيل المكتبة</b>: ${done + bad} / ${n} كتاباً — ${esc(c.title || '')} ${c.total ? c.done + '/' + c.total : ''} — ${rateNow.toFixed(1)} ص/ث`, (done + bad) / n * 100);
 }
@@ -2342,6 +2359,7 @@ $('#libNoCats').onclick = () => { S.lib.cats = []; saveSettings(); renderLibSetu
 $$('[data-libk]').forEach(el => el.addEventListener('change', () => {
   const k = el.dataset.libk;
   if (el.type === 'radio') { if (el.checked) S.lib[k] = el.value; } else if (el.type === 'checkbox') S.lib[k] = el.checked; else S.lib[k] = Math.max(1, Math.min(24, +el.value || 12));
+  if (k === 'maxPar' && LIB.P) { LIB.P.max = S.lib.maxPar; LIB.P.c = Math.min(LIB.P.c, LIB.P.max); if (LIB.st) LIB.st.opts.maxPar = S.lib.maxPar; }
   saveSettings(); renderLibSummary();
 }));
 $('#libPick').onclick = async () => {
@@ -2407,7 +2425,7 @@ function libSkip() {
 $('#libSkip').onclick = libSkip;
 $('#libStop').onclick = async () => {
   if (!(await ask('إيقاف تنزيل المكتبة؟ ما اكتمل من الكتب محفوظ، والكتاب الجاري يُعاد من أوله عند المتابعة.', 'إيقاف'))) return;
-  LIB.stop = true; LIB.paused = false;
+  LIB.stop = true; LIB.userStop = true; LIB.paused = false;
 };
 $('#libReset').onclick = async () => {
   if (!(await ask('البدء من جديد ينسى تقدّم التنزيل الشامل السابق (الملفات المحفوظة تبقى في مكانها، لكن الكتب ستُنزَّل كلها مرة أخرى). متابعة؟', 'ابدأ من جديد'))) return;
@@ -2418,7 +2436,70 @@ $('#libRetry').onclick = () => {
   st.order.forEach(id => { if (libBad(st.status[id])) delete st.status[id]; });
   st.finished = false; saveLib(); libStart();
 };
-$('#libStart').onclick = () => libStart();
+$('#libStart').onclick = () => libOneClick();
+
+/* one click: the folder (asked only the first time), the catalogue (read from the site when missing, incomplete or
+   older than a week), then the download; an unfinished download continues where it stopped */
+async function libOneClick() {
+  if (LIB.running || LIB.starting) return;
+  if (state.runner) { toast('قائمة الانتظار تعمل الآن. انتظر انتهاءها أو أوقفها، ثم ابدأ تنزيل المكتبة.', 'err'); return; }
+  if (!('showDirectoryPicker' in window)) { toast('تنزيل المكتبة يحتاج Chrome أو Edge لاختيار مجلد الحفظ.', 'err'); return; }
+  if (!(await libFolder())) return;
+  LIB.starting = true; renderLibSummary();
+  try {
+    while (state.crawling) await sleep(300);              // a catalogue fetch already under way (opening this tab starts one)
+    const st = LIB.st, resumable = st && !st.finished && Object.keys(st.status).length;
+    const have = Object.keys(CAT.works).length, old = !CAT.updated || Date.now() - Date.parse(CAT.updated) > 7 * 86400000;
+    if (!have || (!resumable && (old || (CAT.total && (CAT.got || 0) < CAT.total)))) await fetchCatalog();
+  } finally { LIB.starting = false; renderLibSummary(); }
+  if (!Object.keys(CAT.works).length) return;              // fetchCatalog has said why
+  await libStart();
+}
+async function libFolder() {
+  if (LIB.dir && await ensurePerm(LIB.dir)) return true;
+  try {
+    const h = await window.showDirectoryPicker({ id: 'ablib-library', mode: 'readwrite' });
+    LIB.dir = h; await IDB.set('kv', 'libDir', h); renderLibSummary();
+    return true;
+  } catch (e) {
+    if (e.name === 'AbortError') return false;
+    if (e.name === 'SecurityError' || /gesture|activation/i.test(e.message)) toast('اضغط الزر مرة أخرى لاختيار مجلد الحفظ.', 'info');
+    else toast('تعذّر اختيار المجلد: ' + esc(e.message), 'err');
+    return false;
+  }
+}
+/* keeps the computer from sleeping while the download runs (the extension asks Chrome; nothing outside the extension) */
+const libAwake = on => { if (EXT) extMsg({ type: 'awake', on }); };
+/* the site answers? (a short request for its home page) */
+async function siteUp() {
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 20000);
+  try { const r = await fetch(`${SITE}/`, { credentials: 'same-origin', cache: 'no-store', signal: ac.signal }); return r.ok; }
+  catch (e) { return false; }
+  finally { clearTimeout(tm); }
+}
+/* waits up to ms, ending early on «إيقاف»; true if not stopped */
+async function libWait(ms) {
+  const end = Date.now() + ms;
+  while (!LIB.stop && Date.now() < end) await sleep(Math.min(1000, end - Date.now()));
+  return !LIB.stop;
+}
+/* the internet or the site is down: wait for it (checking every 30 s) instead of failing book after book.
+   true if there was a cut and the site answers again */
+async function libOutage() {
+  if (await siteUp()) return false;
+  const t0 = Date.now();
+  log('انقطع الاتصال بالموقع؛ يتابع التنزيل وحده عند عودته.', 'e');
+  while (!LIB.stop) {
+    LIB.note = `انقطع الاتصال بالموقع منذ ${fmtDur((Date.now() - t0) / 1000)}؛ يتابع وحده عند عودته.`;
+    if (!(await libWait(30000))) break;
+    if (await siteUp()) break;
+  }
+  LIB.note = '';
+  if (LIB.stop) return false;
+  NET.penalty = 0;
+  log(`عاد الاتصال بالموقع بعد ${fmtDur((Date.now() - t0) / 1000)}، ويُعاد الكتاب الذي انقطع.`, 's');
+  return true;
+}
 
 async function libStart() {
   if (LIB.running) return;
@@ -2426,18 +2507,31 @@ async function libStart() {
   if (!('showDirectoryPicker' in window)) { toast('تنزيل المكتبة يحتاج Chrome أو Edge لاختيار مجلد الحفظ.', 'err'); return; }
   if (!LIB.dir) { toast('<b>اختر مجلد الحفظ أولاً.</b>', 'err'); return; }
   if (!(await ensurePerm(LIB.dir))) { toast('<b>لم يُسمح بالكتابة في المجلد.</b>', 'err'); return; }
+  /* one run at a time, even with the tool open in several tabs of the site */
+  if (!navigator.locks) { await libRun(); return; }
+  const ran = await navigator.locks.request('shamela-library-run', { ifAvailable: true }, async lock => { if (!lock) return false; await libRun(); return true; });
+  if (!ran) toast('تنزيل المكتبة يعمل الآن في تبويب آخر من الموقع.', 'info');
+}
+const LIB_RETRY_WAITS = [30, 600, 3600];              // books that did not complete are tried again after 30 s, 10 min, then 1 h
+async function libRun() {
+  try {                                               // another tab may have carried the same run further meanwhile
+    const f = await IDB.get('kv', 'lib');
+    if (f && LIB.st && f.started === LIB.st.started && Object.keys(f.status).length > Object.keys(LIB.st.status).length) LIB.st = f;
+  } catch (e) {}
   let st = LIB.st;
   if (!st || st.finished || !Object.keys(st.status).length) {
     const order = libSelection();
-    if (!order.length) { toast(Object.keys(CAT.works).length ? 'لم يُختر أي كتاب.' : 'اجلب فهرس المكتبة أولاً.', 'err'); return; }
+    if (!order.length) { toast(Object.keys(CAT.works).length ? 'لم يُختر أي قسم (في «خيارات»).' : 'لم يُجلب فهرس المكتبة.', 'err'); return; }
     const o = JSON.parse(JSON.stringify(S)); delete o.lib;
     st = LIB.st = { v: 1, opts: Object.assign({}, S.lib), fmt: o, order, status: {}, info: {}, totals: { pages: 0, books: 0, bytesIn: 0, bytesOut: 0 }, started: new Date().toISOString(), finished: false };
-    const prev = await readLibCsv(LIB.dir);
-    if (prev) prev.forEach(id => { if (st.order.includes(id)) st.status[id] = 'done'; });
-    if (!(await ask(`سيبدأ تنزيل ${order.length.toLocaleString('en')} كتاباً إلى المجلد «${LIB.dir.name}».\nقد يستغرق ذلك أياماً؛ أبقِ هذا التبويب مفتوحاً والجهاز يعمل. يمكنك الإيقاف والمتابعة في أي وقت.`, 'ابدأ', false))) { LIB.st = null; return; }
+    const prev = await readLibCsv(LIB.dir);              // books already complete in this folder (an earlier run): not again
+    if (prev) { const inOrder = new Set(order); prev.forEach(id => { if (inOrder.has(id)) st.status[id] = 'done'; }); }
+    log(`تنزيل ${order.length.toLocaleString('en')} كتاباً إلى المجلد «${LIB.dir.name}»${prev && prev.size ? `، منها ${prev.size.toLocaleString('en')} مكتملة فيه من قبل` : ''}.`);
   }
-  LIB.running = true; LIB.stop = false; LIB.paused = false; LIB.sessionStart = performance.now(); LIB.sessionPages = 0; libMeterReset();
-  const P = LIB.P = makePacer(st.opts.maxPar);
+  LIB.running = true; LIB.stop = false; LIB.userStop = false; LIB.paused = false; LIB.note = ''; LIB.sessionStart = performance.now(); LIB.sessionPages = 0; libMeterReset();
+  st.live = true; await saveLib();                     // «live»: if the tab or Chrome closes now, the tool continues by itself when opened again
+  libAwake(true); clearInterval(LIB.awakeT); LIB.awakeT = setInterval(() => libAwake(true), 60000);
+  const P = LIB.P = makePacer(S.lib.maxPar || st.opts.maxPar);
   const needToc = st.opts.out === 'subjects' || st.fmt.subjMarks;
   renderLibSummary();
   clearInterval(LIB.timer); LIB.timer = setInterval(renderLibDash, 1000);
@@ -2446,17 +2540,20 @@ async function libStart() {
   let nextPrep = null;
   const startPrep = id => ({ id, p: prepareBook(id, P, needToc).then(x => x, e => ({ id, error: e })) });
   try {
-    for (let pass = 0; pass < 2 && !LIB.stop; pass++) {
+    for (let pass = 0; pass <= LIB_RETRY_WAITS.length && !LIB.stop; pass++) {
     if (pass) {
       const bad = st.order.filter(x => st.status[x] === 'incomplete' || st.status[x] === 'failed');
       if (!bad.length) break;
-      log(`إعادة محاولة تلقائية لـ ${bad.length} كتاباً لم تكتمل…`);
-      for (let t = 0; t < 60 && !LIB.stop; t++) await sleep(500);
-      if (LIB.stop) break;
+      const w = LIB_RETRY_WAITS[pass - 1];
+      log(`إعادة محاولة تلقائية (${pass} من ${LIB_RETRY_WAITS.length}) لـ ${bad.length} كتاباً لم تكتمل، بعد ${fmtDur(w)}…`);
+      LIB.note = `${bad.length} كتاباً لم تكتمل، وتُعاد تلقائياً بعد ${fmtDur(w)} (المحاولة ${pass} من ${LIB_RETRY_WAITS.length}).`;
+      const ok = await libWait(w * 1000);
+      LIB.note = '';
+      if (!ok) break;
       bad.forEach(x => { delete st.status[x]; });
       nextPrep = null;
     }
-    let list = pending(), k = 0;
+    let list = pending(), k = 0, cuts = 0, kept = null;
     while (k < list.length && !LIB.stop) {
       const id = list[k];
       const bookT0 = Date.now();
@@ -2465,9 +2562,18 @@ async function libStart() {
       const prep = nextPrep && nextPrep.id === id ? await nextPrep.p : await startPrep(id).p;
       nextPrep = list[k + 1] ? startPrep(list[k + 1]) : null;   // the next book gets ready while this one downloads
       if (LIB.stop || prep.stopped) break;
+      if (kept && kept.id === id && !prep.error) prep.mem = kept.recs;    // the pages that came before the cut are not asked again
+      kept = null;
       const skipNote = () => { st.status[id] = 'skipped'; st.info[id] = { t: prep.title || LIB.cur.title, a: prep.author, n: LIB.cur.total, e: 'تُخطّي بطلبك، فلم يُكتب' }; log(`↷ ${prep.title || LIB.cur.title || id}: تُخطّي.`, 'e'); NET.penalty = 0; };
+      /* a failure while the internet or the site is down: wait for it, then the same book again (at most 5 times in a row) */
+      const cut = async () => {
+        if (cuts >= 5 || !(await libOutage())) return false;
+        cuts++; nextPrep = null; return true;
+      };
       if (LIB.skip === id) skipNote();
       else if (prep.error) {
+        if (await cut()) continue;
+        if (LIB.stop) break;
         st.status[id] = 'failed'; st.info[id] = { e: friendlyError(prep.error) }; st.lastErr = `${id}: ${st.info[id].e}`;
         log(`✗ الكتاب ${id}: ${st.info[id].e}`, 'e');
       } else {
@@ -2476,6 +2582,8 @@ async function libStart() {
         if (LIB.stop) break;
         if (LIB.skip === id) skipNote();
         else if (failed.length) {                               // an incomplete book is never written
+          if (await cut()) { kept = { id, recs: new Map([...recs].filter(([, v]) => goodRec(v))) }; continue; }
+          if (LIB.stop) break;
           st.status[id] = 'incomplete'; st.info[id] = { t: prep.title, a: prep.author, n: LIB.cur.total, e: `ناقص ${pagesTxt(failed.length)} (${missList(prep.b, failed)})، فلم يُكتب` };
           st.lastErr = `${prep.title}: ${st.info[id].e}`; log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
         } else try {
@@ -2491,6 +2599,7 @@ async function libStart() {
           log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
         }
       }
+      cuts = 0;
       await saveLib();
       if (Object.keys(st.status).length % 10 === 0) await writeLibCsv();
       k++;
@@ -2498,19 +2607,22 @@ async function libStart() {
     }
     const nBad = st.order.filter(x => st.status[x] === 'incomplete' || st.status[x] === 'failed').length;
     if (!LIB.stop && !pending().length && nBad) {
-      log(`انتهى المرور على الكتب، وبقي ${nBad} كتاباً لم يكتمل ولم يُكتب. اضغط «إعادة محاولة الكتب الناقصة والفاشلة».`, 'e');
-      toast(`انتهى المرور على الكتب، وبقي <b>${nBad}</b> كتاباً لم يكتمل فلم يُكتب. أعد المحاولة لاحقاً.`, 'warn', null, 20000);
+      log(`انتهى المرور على الكتب وإعاداته التلقائية، وبقي ${nBad} كتاباً لم يكتمل ولم يُكتب. اضغط «إعادة محاولة الكتب الناقصة والفاشلة» لاحقاً.`, 'e');
+      toast(`انتهى تنزيل المكتبة، وبقي <b>${nBad}</b> كتاباً لم يكتمل فلم يُكتب. أعد المحاولة لاحقاً.`, 'warn', null, 20000);
     } else if (!LIB.stop && !pending().length) {
       st.finished = true; log('✓ اكتمل تنزيل المكتبة.', 's');
       toast(`✓ اكتمل تنزيل المكتبة: ${st.order.length.toLocaleString('en')} كتاباً في «${esc(LIB.dir.name)}».`, 'ok', null, 20000);
-    } else if (LIB.stop) { log('أُوقف تنزيل المكتبة. اضغط «متابعة التنزيل الشامل» للإكمال.'); toast('أُوقف تنزيل المكتبة. ما اكتمل محفوظ، و«متابعة» تكمل من حيث توقف.', 'info'); }
+    } else if (LIB.stop) { log('أُوقف تنزيل المكتبة. اضغط «متابعة تنزيل المكتبة» للإكمال.'); toast('أُوقف تنزيل المكتبة. ما اكتمل محفوظ، و«متابعة» تكمل من حيث توقف.', 'info'); }
   } catch (e) {
     st.lastErr = friendlyError(e); log('توقف تنزيل المكتبة بسبب خطأ: ' + st.lastErr, 'e');
     toast('توقف تنزيل المكتبة: ' + esc(st.lastErr), 'err');
   } finally {
+    const user = LIB.userStop;
     LIB.stop = true;                          // ends the next book's preparation too
+    st.live = !st.finished && !user && pending().length > 0;     // only an unexpected end continues by itself later
     await saveLib(); await writeLibCsv();
-    LIB.running = false; LIB.cur = null; clearInterval(LIB.timer);
+    clearInterval(LIB.awakeT); libAwake(false);
+    LIB.running = false; LIB.cur = null; LIB.note = ''; clearInterval(LIB.timer);
     libKeepSpeed();
     renderLibSummary(); renderLibDash();
     const nDone = Object.keys(st.status).length;
@@ -2523,6 +2635,13 @@ async function libInit() {
   try { const h = await IDB.get('kv', 'libDir'); if (h) LIB.dir = h; } catch (e) {}
   try { const sp = await IDB.get('kv', 'libSpeed'); if (sp && sp.r) { LIB.speed = sp.r; LIB.speedSrc = sp.src; } } catch (e) {}
   renderLibSetup(); renderLibDash();
+  /* a download that was running when the tab or Chrome closed (not stopped by you) continues by itself */
+  const st = LIB.st;
+  if (st && st.live && !st.finished && LIB.dir) {
+    let p = 'prompt'; try { p = await LIB.dir.queryPermission({ mode: 'readwrite' }); } catch (e) {}
+    if (p === 'granted') { log('يتابع تنزيل المكتبة من حيث انقطع.'); toast('يتابع تنزيل المكتبة من حيث انقطع.', 'info'); sleep(1500).then(() => libStart()); }
+    else toast('انقطع تنزيل المكتبة قبل أن يكتمل.', 'warn', { label: 'متابعة', fn: () => { showTab('cat'); libOneClick(); } }, 60000);
+  }
 }
 
 /* ───────── init ───────── */

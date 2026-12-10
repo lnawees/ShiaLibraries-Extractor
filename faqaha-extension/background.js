@@ -77,8 +77,24 @@ async function doShow(id) {
   chrome.downloads.show(id);
   return { ok: true };
 }
+// Keeping the computer awake while a whole-library download runs (Shamela tool), only as long as the tab running it
+// is open: closing or reloading that tab lets the computer sleep again. The tool repeats its request every minute.
+const AWAKE = 'awakeTabs';
+async function awake(tabId, on) {
+  if (!chrome.power || tabId == null) return;
+  const store = chrome.storage && chrome.storage.session;
+  const cur = store ? ((await store.get(AWAKE))[AWAKE] || []) : [];
+  if (!on && !cur.includes(tabId)) return;
+  const list = on ? [...new Set([...cur, tabId])] : cur.filter(t => t !== tabId);
+  if (store) await store.set({ [AWAKE]: list });
+  if (list.length) chrome.power.requestKeepAwake('system'); else chrome.power.releaseKeepAwake();
+}
+chrome.tabs.onRemoved.addListener(tabId => { awake(tabId, false); });
+chrome.tabs.onUpdated.addListener((tabId, info) => { if (info.status === 'loading') awake(tabId, false); });
+
 chrome.runtime.onMessage.addListener((m, sender, send) => {
   const fail = e => send({ ok: false, error: String((e && e.message) || e) });
+  if (m && m.type === 'awake') { awake(sender.tab && sender.tab.id, !!m.on).then(() => send({ ok: true }), fail); return true; }
   if (m && m.type === 'download') { doDownload(m).then(send, fail); return true; }
   if (m && m.type === 'show') { doShow(m.id).then(send, fail); return true; }
   return false;
