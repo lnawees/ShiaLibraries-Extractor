@@ -101,10 +101,10 @@ async function getRaw(url, opts, retries) {
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 60000);   // a stalled connection never hangs the run
     try {
       const r = await fetch(url, Object.assign({ signal: ac.signal }, opts));
-      if (r.status === 404) { NET.penalty = Math.max(0, NET.penalty - 100); return null; }
+      if (r.status === 404) { NET.penalty = NET.penalty > 200 ? Math.floor(NET.penalty / 2) : 0; return null; }
       if (!r.ok) { const e = new Error(r.status === 403 || r.status === 429 ? `HTTP ${r.status} (الموقع رفض الطلب؛ خفّف السرعة أو انتظر قليلاً)` : 'HTTP ' + r.status); e.http = r.status; throw e; }
       const ct = r.headers.get('content-type') || '', u8 = new Uint8Array(await r.arrayBuffer());
-      NET.penalty = Math.max(0, NET.penalty - 100);
+      NET.penalty = NET.penalty > 200 ? Math.floor(NET.penalty / 2) : 0;   // halves with every good answer
       return { ct, u8 };
     } catch (e) { err = e.name === 'AbortError' ? new Error('لم يردّ الموقع خلال دقيقة') : e; NET.penalty = Math.min(8000, NET.penalty ? NET.penalty * 2 : 500); await sleep(1500 * (a + 1)); }
     finally { clearTimeout(tm); }
@@ -2042,8 +2042,9 @@ $('#rawDl').onclick = async () => {
 /* ───────── whole-library download ───────── */
 const LIB = { running: false, paused: false, stop: false, skip: null, st: null, dir: null, cur: null, P: null, timer: null, sessionStart: 0, sessionPages: 0 };
 const NO_SECTION = 'بلا قسم';
-const LIB_DEFAULTS = { cats: null, folders: 'section', out: 'subjects', order: 'section', skipLog: false, maxPar: 12 };
+const LIB_DEFAULTS = { cats: null, folders: 'section', out: 'subjects', order: 'section', skipLog: false, maxPar: 20 };
 S.lib = Object.assign({}, LIB_DEFAULTS, S.lib || {});
+if (!S.lib.par2) { if (S.lib.maxPar === 12) S.lib.maxPar = 20; S.lib.par2 = 1; saveSettings(); }
 const sectionOf = id => { const b = CAT.works[id]; return (b && b.c && b.c[0]) || NO_SECTION; };
 const libCatsAll = () => CAT.cats.concat(NO_SECTION);
 const libAll = () => { const c = S.lib.cats; return !c || libCatsAll().every(x => c.includes(x)); };
@@ -2130,13 +2131,15 @@ async function fetchBookPages(prep, P, cur) {
     if (r.err) { failed.push(ch); return; }
     took(ch, r.v);
   });
-  if (failed.length && !halt()) {                       // one more, gentle round for batches that failed
+  if (failed.length && !halt()) {                       // one more round for batches that failed: first, if the internet or the site is down, wait for it
+    if (LIB.running) await libOutage();
+    await sleep(800);
     const again = failed.splice(0);
-    for (const ch of again) {
-      if (halt()) { failed.push(ch); continue; }
-      await sleep(800);
-      try { took(ch, await fetchPages(vidOf(b, ch.v), ch.pages, 3)); } catch (e) { failed.push(ch); }
-    }
+    await pool(again, P, async ch => {
+      if (halt()) { failed.push(ch); return; }
+      const r = await paced(P, () => fetchPages(vidOf(b, ch.v), ch.pages, 3), ch.pages.length, halt);
+      if (r.v) took(ch, r.v); else failed.push(ch);
+    });
   }
   /* verification, as in a single extraction: missing pages asked for again one by one, blank pages confirmed */
   for (let round = 1; round <= 3 && !halt(); round++) {
@@ -2144,15 +2147,14 @@ async function fetchBookPages(prep, P, cur) {
     for (const p of plan) for (let pg = p.from; pg <= p.to; pg++) { const k = pageKey(id, p.vol, pg); if (!goodRec(recs.get(k))) todo.push([p.vol, pg, k]); }
     if (!todo.length) break;
     cur.phase = `التحقق من الاكتمال: ${pagesTxt(todo.length)} (الجولة ${round})`;
-    if (round > 1) await sleep(3000 * round);
-    for (const [v, pg, k] of todo) {
-      if (halt()) break;
+    if (round > 1) { if (LIB.running) await libOutage(); await sleep(3000 * round); }
+    await pool(todo, P, async ([v, pg, k]) => {          // several at a time (it was one by one: minutes for a book with many blank pages)
+      if (halt()) return;
       const r = await paced(P, () => fetchPages(vidOf(b, v), [pg], 3), 1, halt);
-      if (r.stopped) break;
       const rec = r.v && r.v.get(pg);
       if (rec && rec.k === 'blank') rec.ok = 1;
       if (rec && rec.k !== 'broken') recs.set(k, rec);
-    }
+    });
   }
   const missing = [];
   for (const p of plan) for (let pg = p.from; pg <= p.to; pg++) if (!goodRec(recs.get(pageKey(id, p.vol, pg)))) missing.push([p.vol, pg]);
@@ -2360,7 +2362,7 @@ $('#libAllCats').onclick = () => { S.lib.cats = null; saveSettings(); renderLibS
 $('#libNoCats').onclick = () => { S.lib.cats = []; saveSettings(); renderLibSetup(); };
 $$('[data-libk]').forEach(el => el.addEventListener('change', () => {
   const k = el.dataset.libk;
-  if (el.type === 'radio') { if (el.checked) S.lib[k] = el.value; } else if (el.type === 'checkbox') S.lib[k] = el.checked; else S.lib[k] = Math.max(1, Math.min(24, +el.value || 12));
+  if (el.type === 'radio') { if (el.checked) S.lib[k] = el.value; } else if (el.type === 'checkbox') S.lib[k] = el.checked; else S.lib[k] = Math.max(1, Math.min(24, +el.value || 20));
   if (k === 'maxPar' && LIB.P) { LIB.P.max = S.lib.maxPar; LIB.P.c = Math.min(LIB.P.c, LIB.P.max); if (LIB.st) LIB.st.opts.maxPar = S.lib.maxPar; }
   saveSettings(); renderLibSummary();
 }));
