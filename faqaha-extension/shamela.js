@@ -2308,7 +2308,8 @@ function renderLibSummary() {
   const restP = restIds ? restIds.reduce((n, id) => n + (libPagesOf(id) || libAvgPages()), 0) : 0;
   const est = ids.reduce((n, id) => n + libPagesOf(id), 0);
   const estTxt = est >= 1e6 ? `${(est / 1e6).toFixed(2)} مليون صفحة` : `${Math.round(est).toLocaleString('en')} صفحة`;
-  if (!LIB.starting) $('#libSum').innerHTML = !Object.keys(CAT.works).length ? '' :      // (while starting, the catalogue's progress is shown there) `${libAll() ? 'المكتبة كاملة' : 'المختار'}: <b>${ids.length.toLocaleString('en')}</b> كتاباً، ${estTxt}.` +
+  /* while starting, the catalogue's progress is shown in this line instead */
+  if (!LIB.starting) $('#libSum').innerHTML = !Object.keys(CAT.works).length ? '' : `${libAll() ? 'المكتبة كاملة' : 'المختار'}: <b>${ids.length.toLocaleString('en')}</b> كتاباً، ${estTxt}.` +
     (restIds ? ` المتبقي منها: <b>${restIds.length.toLocaleString('en')}</b> كتاباً، ${pagesShort(restP)} صفحة.` : '') +
     (r && !LIB.running ? ` بسرعة ${r.toFixed(1)} صفحة/ث (${LIB.speedSrc === 'run' ? 'متوسط آخر تشغيل فعلي' : 'من اختبار السرعة'}): نحو <b>${fmtDur((restIds ? restP : est) / r)}</b> من التشغيل المتواصل.` : '');
   const st = LIB.st;
