@@ -2062,7 +2062,7 @@ function makePacer(max) {
       const med = P.lat.slice().sort((a, b) => a - b)[6];
       P.meds.push(med); if (P.meds.length > 20) P.meds.shift();
       const base = Math.min(...P.meds);
-      if (med <= base * 1.6) { if (P.c < P.max) P.c++; }
+      if (med <= base * 1.6) { if (P.c < P.max) P.c = P.c * 2 <= P.max / 2 ? P.c * 2 : P.c + 1; }   // doubles while low (back up quickly after a cut)
       else if (med > base * 2.5) P.c = Math.max(P.min, P.c - 1);
       P.lat = [];
     }
@@ -2128,7 +2128,7 @@ async function fetchBookPages(prep, P, cur) {
     if (halt()) { failed.push(ch); return; }
     const r = await paced(P, () => fetchPages(vidOf(b, ch.v), ch.pages, 3), ch.pages.length, halt);
     if (r.stopped) return;
-    if (r.err) { failed.push(ch); return; }
+    if (r.err) { failed.push(ch); if (LIB.running) await libOutage(); return; }   // the internet or the site down: the rest waits for it
     took(ch, r.v);
   });
   if (failed.length && !halt()) {                       // one more round for batches that failed: first, if the internet or the site is down, wait for it
@@ -2488,8 +2488,9 @@ async function libWait(ms) {
   return !LIB.stop;
 }
 /* the internet or the site is down: wait for it (checking every 30 s) instead of failing book after book.
-   true if there was a cut and the site answers again */
-async function libOutage() {
+   true if there was a cut and the site answers again. Callers at the same moment share one wait. */
+function libOutage() { return LIB.outage || (LIB.outage = libOutageWait().finally(() => { LIB.outage = null; })); }
+async function libOutageWait() {
   if (await siteUp()) return false;
   const t0 = Date.now();
   log('انقطع الاتصال بالموقع؛ يتابع التنزيل وحده عند عودته.', 'e');
@@ -2501,6 +2502,7 @@ async function libOutage() {
   LIB.note = '';
   if (LIB.stop) return false;
   NET.penalty = 0;
+  const P = LIB.P; if (P) { P.c = Math.max(P.c, Math.min(P.max, 4)); P.hold = 0; P.lat = []; }
   log(`عاد الاتصال بالموقع بعد ${fmtDur((Date.now() - t0) / 1000)}، ويُعاد الكتاب الذي انقطع.`, 's');
   return true;
 }
