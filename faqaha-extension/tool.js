@@ -1973,9 +1973,9 @@ $('#clearCat').onclick = async () => {
 /* ───────── whole-library download ───────── */
 const LIB = { running: false, paused: false, stop: false, skip: null, st: null, dir: null, cur: null, curs: new Map(), P: null, timer: null, sessionStart: 0, sessionPages: 0 };
 const NO_SECTION = 'بلا قسم';
-const LIB_DEFAULTS = { cats: null, folders: 'section', out: 'subjects', order: 'section', skipLog: false, maxPar: 48 };
+const LIB_DEFAULTS = { cats: null, folders: 'section', out: 'subjects', order: 'section', skipLog: false, maxPar: 64 };
 S.lib = Object.assign({}, LIB_DEFAULTS, S.lib || {});
-if (!S.lib.v311) { S.lib.maxPar = Math.max(48, +S.lib.maxPar || 0); S.lib.v311 = 1; saveSettings(); }   // 3.11: the site handles 48 at once easily (measured ~290 pages/s)
+if (!S.lib.v311) { S.lib.maxPar = Math.max(64, +S.lib.maxPar || 0); S.lib.v311 = 1; saveSettings(); }   // 3.11: the site answers 48 at once with ~290 pages/s and 96 with ~425, no errors (measured 2026-12-11)
 const sectionOf = id => { const b = CAT.books[id]; return (b && b.c && b.c[0]) || NO_SECTION; };
 const libCatsAll = () => CATS.concat(NO_SECTION);
 
@@ -2009,10 +2009,14 @@ function makePacer(max) {
       const now = performance.now();
       if (now < P.hold) { await sleep(Math.min(250, P.hold - now)); continue; }
       if (P.active < Math.min(P.c, P.max)) { P.active++; return true; }
-      await new Promise(res => { P.q.push(res); sleep(500).then(res); });
+      await new Promise(res => {
+        const w = { done: false, wake: () => { if (!w.done) { w.done = true; res(); } } };
+        P.q.push(w);
+        sleep(500).then(() => { if (!w.done) { const i = P.q.indexOf(w); if (i >= 0) P.q.splice(i, 1); w.wake(); } });
+      });
     }
   };
-  P.release = () => { P.active--; const r = P.q.shift(); if (r) r(); };
+  P.release = () => { P.active--; while (P.q.length) { const w = P.q.shift(); if (!w.done) { w.wake(); break; } } };
   return P;
 }
 /* one page for the whole-library download: no shared slow-down after errors (the gate above handles that),
@@ -2028,7 +2032,7 @@ async function getPage(path) {
       return new TextDecoder('utf-8').decode(await r.arrayBuffer());
     } catch (e) { err = e.name === 'AbortError' ? new Error('لم يردّ الموقع خلال 45 ث') : e; }
     finally { clearTimeout(t); }
-    if (LIB.stop) break;
+    if (LIB.stop || a === 2) break;
     await sleep(1000 * (a + 1) * (a + 1));
   }
   throw err || new Error('فشل الجلب');
@@ -2341,7 +2345,7 @@ $('#libAllCats').onclick = () => { S.lib.cats = null; saveSettings(); renderLibS
 $('#libNoCats').onclick = () => { S.lib.cats = []; saveSettings(); renderLibSetup(); };
 $$('[data-libk]').forEach(el => el.addEventListener('change', () => {
   const k = el.dataset.libk;
-  if (el.type === 'radio') { if (el.checked) S.lib[k] = el.value; } else if (el.type === 'checkbox') S.lib[k] = el.checked; else S.lib[k] = Math.max(1, Math.min(96, +el.value || 48));
+  if (el.type === 'radio') { if (el.checked) S.lib[k] = el.value; } else if (el.type === 'checkbox') S.lib[k] = el.checked; else S.lib[k] = Math.max(1, Math.min(96, +el.value || 64));
   if (k === 'maxPar') { if (LIB.P) LIB.P.max = S.lib.maxPar; if (LIB.st && LIB.st.opts) LIB.st.opts.maxPar = S.lib.maxPar; }
   saveSettings(); renderLibSummary();
 }));
