@@ -1050,8 +1050,9 @@ async function loadToc(id, vol) {
   if (saved) return (TOC[key] = saved);
   const [f, l] = await volRange(id, vol);
   let link = TOCLINK[key];
+  const fetchHtml = LIB.running ? getPage : getHTML;        // the library download never waits on NET.penalty
   if (!link) {
-    const html = await getHTML(bookPath(id, vol, f));
+    const html = await fetchHtml(bookPath(id, vol, f));
     const info = html && parsePage(html);
     link = info && info.toc;
   }
@@ -1059,7 +1060,7 @@ async function loadToc(id, vol) {
   const entries = [];
   const lastP = link.vol === vol ? l : link.page + 30;
   for (let p = link.page, n = 0; p <= lastP && n < 30; p++, n++) {
-    const html = await getHTML(bookPath(id, link.vol, p));
+    const html = await fetchHtml(bookPath(id, link.vol, p));
     if (!html) break;
     const e = parseToc(new DOMParser().parseFromString(html, 'text/html'));
     if (!e.length) break;
@@ -1983,23 +1984,23 @@ const libCatsAll = () => CATS.concat(NO_SECTION);
 
 /* adaptive speed: more parallel requests while the site answers quickly, fewer as soon as it slows down or errs */
 function makePacer(max) {
-  /* one gate for every request of the run (all books share it). It opens fast and only closes on real trouble:
-     an error or the site's own answer time growing well past its best. Waiting requests are woken by the ones that
-     finish (no polling), so a background tab keeps full speed. */
-  const P = { c: Math.min(16, max), min: 2, max, active: 0, lat: [], meds: [], hold: 0, rateT: [], q: [], errT: 0 };
+  /* one gate for every request of the run (all books share it). It opens fast and only closes on errors. A request
+     that finishes hands its place straight to one that waits (no timers: Chrome slows timers in a background tab to
+     once a second, or once a minute after 5 minutes, which used to leave the gate half empty for long stretches). */
+  const P = { c: Math.min(16, max), min: 4, max, active: 0, lat: [], rateT: [], q: [], errT: 0, okN: 0 };
+  P.limit = () => Math.min(P.c, P.max);
+  P.pump = () => {
+    while (P.q.length && P.active < P.limit()) {
+      const w = P.q.shift();
+      if (w.done) continue;
+      w.done = true; P.active++; w.res(true);            // the place is given to the waiting request directly
+    }
+  };
   P.record = (ms, ok) => {
     const now = performance.now();
-    if (!ok) { P.c = Math.max(P.min, Math.floor(P.c * 0.75)); P.hold = now + 1000; P.errT = now; P.lat = []; return; }
+    if (!ok) { P.c = Math.max(P.min, Math.floor(P.c * 0.75)); P.errT = now; P.okN = 0; return; }
     P.rateT.push(now); while (P.rateT.length > 2 && now - P.rateT[0] > 30000) P.rateT.shift();
-    P.lat.push(ms);
-    if (P.lat.length >= 16) {
-      const med = P.lat.slice().sort((a, b) => a - b)[8];
-      P.meds.push(med); if (P.meds.length > 30) P.meds.shift();
-      const base = Math.min(...P.meds);
-      if (med <= base * 2 && now - P.errT > 3000) { if (P.c < P.max) P.c = Math.min(P.max, P.c + 2); }
-      else if (med > base * 3) P.c = Math.max(P.min, P.c - 2);
-      P.lat = [];
-    }
+    if (++P.okN >= 8 && now - P.errT > 3000 && P.c < P.max) { P.c = Math.min(P.max, P.c + 4); P.okN = 0; P.pump(); }
     if (P.c > P.max) P.c = P.max;
   };
   P.rate = () => P.rateT.length > 2 ? (P.rateT.length - 1) / Math.max(0.001, (P.rateT[P.rateT.length - 1] - P.rateT[0]) / 1000) : 0;
@@ -2008,17 +2009,16 @@ function makePacer(max) {
     for (;;) {
       if (off()) return false;
       if (LIB.paused) { await sleep(250); continue; }
-      const now = performance.now();
-      if (now < P.hold) { await sleep(Math.min(250, P.hold - now)); continue; }
-      if (P.active < Math.min(P.c, P.max)) { P.active++; return true; }
-      await new Promise(res => {
-        const w = { done: false, wake: () => { if (!w.done) { w.done = true; res(); } } };
+      if (P.active < P.limit() && !P.q.length) { P.active++; return true; }
+      const got = await new Promise(res => {
+        const w = { done: false, res };
         P.q.push(w);
-        sleep(500).then(() => { if (!w.done) { const i = P.q.indexOf(w); if (i >= 0) P.q.splice(i, 1); w.wake(); } });
+        sleep(3000).then(() => { if (!w.done) { w.done = true; const i = P.q.indexOf(w); if (i >= 0) P.q.splice(i, 1); res(false); } });   // only to notice stop / skip / pause
       });
+      if (got) { if (off()) { P.release(); return false; } return true; }
     }
   };
-  P.release = () => { P.active--; while (P.q.length) { const w = P.q.shift(); if (!w.done) { w.wake(); break; } } };
+  P.release = () => { P.active--; P.pump(); };
   return P;
 }
 /* one page for the whole-library download: no shared slow-down after errors (the gate above handles that),
