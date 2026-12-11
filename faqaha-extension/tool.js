@@ -2316,6 +2316,7 @@ function renderLibDash() {
   const n = st.order.length, vals = Object.values(st.status);
   const done = vals.filter(v => v === 'done').length, bad = vals.filter(libBad).length;
   const left = n - vals.length;
+  let inBooks = 0; for (const id of st.order) if (st.status[id] === 'done' && st.info[id]) inBooks += st.info[id].n || 0;   // pages in the written books (a page asked twice counts once)
   libTick();
   if (LIB.running && performance.now() - (LIB.sumAt || 0) > 5000) { LIB.sumAt = performance.now(); renderLibSummary(); }   // keep the line above live too
   const act = LIB.meter ? LIB.meter.active / 1000 : 0;
@@ -2330,10 +2331,10 @@ function renderLibDash() {
     <div><span>الكتب</span><b>${(done + bad).toLocaleString('en')} / ${n.toLocaleString('en')}</b>${bad ? `<i>منها ${bad} ناقص أو فاشل أو متخطى</i>` : ''}</div>
     <div><span>السرعة الآن</span><b>${LIB.running ? rateNow.toFixed(1) : '—'}</b><i>${LIB.running ? `صفحة/ث في آخر 30 ث، ${LIB.P ? LIB.P.c : 0} طلبات متزامنة` : 'متوقف'}</i></div>
     <div><span>المتبقي تقريباً</span><b>${LIB.running ? fmtDur(eta) : '—'}</b><i>نحو ${pagesShort(remP)} صفحة، بمعدل آخر 15 د ${rateRecent.toFixed(1)} ص/ث (متوسط الجلسة ${rateAvg.toFixed(1)})</i></div>
-    <div><span>كُتب على القرص</span><b>${fmtBytes(st.totals.bytesOut)}</b><i>${st.totals.pages.toLocaleString('en')} صفحة جُلبت</i></div>
+    <div><span>كُتب على القرص</span><b>${fmtBytes(st.totals.bytesOut)}</b><i>${inBooks.toLocaleString('en')} صفحة في الكتب</i></div>
    </div>
    ${LIB.curs && LIB.curs.size ? `<div class="msg">${LIB.paused ? '<b>متوقف مؤقتاً.</b> ' : ''}الآن ${LIB.curs.size} كتب معاً:<br>${[...LIB.curs.values()].map(x => `<b>${esc(x.title || ('كتاب ' + x.id))}</b> — ${esc(x.phase)}${x.total ? ` ${x.done.toLocaleString('en')} / ${x.total.toLocaleString('en')}` : ''}`).join('<br>')}</div>` : ''}
-   ${st.lastErr ? `<div class="msg">آخر خطأ: ${esc(st.lastErr)}</div>` : ''}`;
+   ${st.lastErr && !st.finished ? `<div class="msg">آخر خطأ: ${esc(st.lastErr)}</div>` : ''}`;
   if (LIB.running && c) status(`<b>تنزيل المكتبة</b>: ${done + bad} / ${n} كتاباً — ${esc(c.title || '')} ${c.total ? c.done + '/' + c.total : ''} — ${rateNow.toFixed(1)} ص/ث`, (done + bad) / n * 100);
 }
 
@@ -2444,7 +2445,7 @@ async function libStart() {
     if (!(await ask(`سيبدأ تنزيل ${order.length.toLocaleString('en')} كتاباً إلى المجلد «${LIB.dir.name}».\nقد يستغرق ذلك أياماً؛ أبقِ هذا التبويب مفتوحاً والجهاز يعمل. يمكنك الإيقاف والمتابعة في أي وقت.`, 'ابدأ', false))) { LIB.st = null; return; }
   }
   st.order.forEach(id => { if (libBad(st.status[id])) delete st.status[id]; });   // books that did not complete before are tried again
-  st.finished = false;
+  st.finished = false; st.lastErr = '';          // an error of an earlier run no longer stands (its book is tried again)
   st.opts.maxPar = S.lib.maxPar;                // the number set now, not the one saved when the run began
   LIB.running = true; LIB.stop = false; LIB.paused = false; LIB.sessionStart = performance.now(); LIB.sessionPages = 0; libMeterReset();
   const P = LIB.P = makePacer(st.opts.maxPar);
