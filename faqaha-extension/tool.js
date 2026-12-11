@@ -2126,7 +2126,7 @@ async function fetchBookPages(prep, P, cur) {
       if (round >= RETRY_WAITS.length) break;
       if (todo.every(([v, pg]) => (n404.get(pageKey(id, v, pg)) || 0) >= 4)) break;
       cur.phase = `إعادة طلب ${pagesTxt(todo.length)} (المحاولة ${round + 1})`;
-      for (let t = RETRY_WAITS[round] * 4; t > 0 && !halt(); t--) await sleep(250);
+      await sleep(RETRY_WAITS[round] * 1000);    // one timer, not a chain: Chrome stretches chained timers to a minute each in a background tab
       if (halt()) break;
     } else cur.phase = `التحقق من ${pagesTxt(todo.length)} بلا نص`;
     await pool(todo, P, one);
