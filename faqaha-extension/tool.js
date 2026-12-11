@@ -165,11 +165,14 @@ function parsePageFast(html) {
   const chunk = sliceContent(html);
   if (chunk) {
     const doc = new DOMParser().parseFromString('<table><tbody><tr>' + chunk + '</tr></tbody></table>', 'text/html');
-    const r = contentFrom(doc); if (r) return r;
+    const r = contentFrom(doc); if (r) { r.img = (chunk.match(/<img\b/gi) || []).length; return r; }
   }
   const full = parsePage(html);
-  return full && { body: full.body, foot: full.foot };
+  return full && { body: full.body, foot: full.foot, img: (html.match(/<img\b[^>]*class="libimages"/gi) || []).length };
 }
+/* a page the site really shows with no text at all (a picture of the title page, or a blank page): z = 1, i = pictures */
+const hasText = c => !!((c.body || '').trim() || (c.foot || '').trim());
+const pageRec = c => hasText(c) ? { b: c.body, f: c.foot } : { b: '', f: '', z: 1, i: c.img || 0 };
 function parsePage(html) {
   const doc = typeof html === 'string' ? new DOMParser().parseFromString(html, 'text/html') : html;
   const td0 = doc.getElementById('book-page-content');
@@ -278,7 +281,7 @@ async function volRange(id, vol) {
 }
 
 /* ───────── completeness: every page has text (pages blank in print carry the site's own notice) ───────── */
-const goodRec = r => !!r && !r.e && !!((r.b || '').trim() || (r.f || '').trim());
+const goodRec = r => !!r && !r.e && (!!r.z || !!((r.b || '').trim() || (r.f || '').trim()));
 const isBlankPrint = r => goodRec(r) && /فارغة في النسخة المطبوعة|بدون متن است/.test(r.b || '') && (r.b || '').length < 200;
 function missList(L) {
   const by = {};
@@ -292,12 +295,12 @@ function missList(L) {
   }).join(' — ');
 }
 async function completeness(bookId, P, recsIn) {
-  const c = { total: 0, text: 0, blank: [], miss: [] };
+  const c = { total: 0, text: 0, blank: [], empty: [], miss: [] };
   for (const p of P) {
     const recs = recsIn || await IDB.prefix('pages', `${bookId}|${p.vol}|`);
     for (let pg = p.from; pg <= p.to; pg++) {
       const r = recs.get(pageKey(bookId, p.vol, pg)); c.total++;
-      if (!goodRec(r)) c.miss.push([p.vol, pg]); else if (isBlankPrint(r)) c.blank.push([p.vol, pg]); else c.text++;
+      if (!goodRec(r)) c.miss.push([p.vol, pg]); else if (r.z) c.empty.push([p.vol, pg]); else if (isBlankPrint(r)) c.blank.push([p.vol, pg]); else c.text++;
     }
   }
   return c;
@@ -305,7 +308,7 @@ async function completeness(bookId, P, recsIn) {
 const blankTxt = n => n === 1 ? 'صفحة واحدة فارغة' : n === 2 ? 'صفحتان فارغتان' : pagesTxt(n) + ' فارغة';
 const compLine = c => c.miss.length
   ? `تنبيه: هذا الملف ناقص — ينقصه ${pagesTxt(c.miss.length)} من ${c.total}: ${missList(c.miss)}\n`
-  : `اكتمال الاستخراج: ${c.total} / ${c.total} صفحة${c.blank.length ? `، منها ${blankTxt(c.blank.length)} في النسخة المطبوعة` : ''}\n`;
+  : `اكتمال الاستخراج: ${c.total} / ${c.total} صفحة${c.blank.length ? `، منها ${blankTxt(c.blank.length)} في النسخة المطبوعة` : ''}${c.empty && c.empty.length ? `، و${pagesTxt(c.empty.length)} بلا نص في الموقع (صورة أو صفحة فارغة)` : ''}\n`;
 
 /* ───────── text formatting (o = a settings snapshot) ───────── */
 const TASHKEEL = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
@@ -319,6 +322,7 @@ function formatPage(vol, page, rec, o) {
   const parts = [];
   if (o.markers) parts.push(fill(o.markerTpl, { vol, page }));
   if (!goodRec(rec)) parts.push('[تعذّر جلب هذه الصفحة — الملف ناقص]');
+  else if (rec.z) parts.push(rec.i ? '[صورة]' : '[صفحة فارغة في الموقع]');
   else {
     const b = procBody(rec.b || '', o);
     if (b) parts.push(b);
@@ -326,7 +330,7 @@ function formatPage(vol, page, rec, o) {
   }
   return parts.join('\n');
 }
-const safeName = s => (s || 'book').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 150) || 'book';
+const safeName = s => (s || 'book').replace(/[\\/:*?"<>|\u0000-\u001f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 150) || 'book';
 function scopeText(spec, o) {
   if (spec.scope === 'vols' && spec.vols.length && o.split !== 'perVol') return ' - ج' + spec.vols.join('،');
   if (spec.scope === 'subjects') {
@@ -763,7 +767,7 @@ root.innerHTML = `<style>${CSS}</style>
       <label><input type="radio" name="libOrder" data-libk="order" value="id"> حسب رقم الكتاب</label></div>
      <div><div class="lbl">أخرى</div>
       <label><input type="checkbox" data-libk="skipLog"> تخطي الكتب الموجودة في السجل</label>
-      <label>أقصى طلبات متزامنة <input type="number" data-libk="maxPar" min="1" max="24"></label></div>
+      <label>أقصى طلبات متزامنة <input type="number" data-libk="maxPar" min="1" max="96"></label></div>
     </div>
     <p class="hint">يُستعمل «تنسيق النص» من إعدادات الاستخراج. كل كتاب يُكتب في المجلد فور اكتماله، ويحفظ ملف library-progress.csv حالة كل كتاب، فيمكن الإيقاف والمتابعة ولو بعد أيام.</p>
     <div class="row" style="margin-top:6px"><button class="btn small" id="libPick">اختيار مجلد الحفظ…</button><span class="hint" id="libDirName"></span></div>
@@ -868,6 +872,8 @@ window.__faqahaTool = {
   version: VERSION,
   toggle() { if (host.style.display === 'none') { host.style.display = ''; $('#panel').hidden = false; $('#pill').hidden = true; } else host.style.display = 'none'; },
   destroy() { host.remove(); },
+  lib: () => LIB,                                              // the whole-library run, for checking its progress from the console
+  saveLib: async () => { await saveLib(); await writeLibCsv(); },
 };
 $('#min').onclick = () => { $('#panel').hidden = true; $('#pill').hidden = false; };
 $('#pill').onclick = () => { $('#panel').hidden = false; $('#pill').hidden = true; };
@@ -1044,8 +1050,9 @@ async function loadToc(id, vol) {
   if (saved) return (TOC[key] = saved);
   const [f, l] = await volRange(id, vol);
   let link = TOCLINK[key];
+  const fetchHtml = LIB.running ? getPage : getHTML;        // the library download never waits on NET.penalty
   if (!link) {
-    const html = await getHTML(bookPath(id, vol, f));
+    const html = await fetchHtml(bookPath(id, vol, f));
     const info = html && parsePage(html);
     link = info && info.toc;
   }
@@ -1053,7 +1060,7 @@ async function loadToc(id, vol) {
   const entries = [];
   const lastP = link.vol === vol ? l : link.page + 30;
   for (let p = link.page, n = 0; p <= lastP && n < 30; p++, n++) {
-    const html = await getHTML(bookPath(id, link.vol, p));
+    const html = await fetchHtml(bookPath(id, link.vol, p));
     if (!html) break;
     const e = parseToc(new DOMParser().parseFromString(html, 'text/html'));
     if (!e.length) break;
@@ -1557,7 +1564,7 @@ async function runJob(job) {
       await sleep(2000 * round);
       for (const [v, pg] of c.miss) {
         if (cancelled()) break;
-        try { const html = await getHTML(bookPath(b.id, v, pg), o.retries), info = html && parsePageFast(html); if (info) await IDB.set('pages', pageKey(b.id, v, pg), { b: info.body, f: info.foot }); } catch (e) {}
+        try { const html = await getHTML(bookPath(b.id, v, pg), o.retries), info = html && parsePageFast(html); if (info) await IDB.set('pages', pageKey(b.id, v, pg), pageRec(info)); } catch (e) {}
         if (o.delayMs) await sleep(o.delayMs);
       }
     }
@@ -1967,56 +1974,92 @@ $('#clearCat').onclick = async () => {
 };
 
 /* ───────── whole-library download ───────── */
-const LIB = { running: false, paused: false, stop: false, skip: null, st: null, dir: null, cur: null, P: null, timer: null, sessionStart: 0, sessionPages: 0 };
+const LIB = { running: false, paused: false, stop: false, skip: null, st: null, dir: null, cur: null, curs: new Map(), P: null, timer: null, sessionStart: 0, sessionPages: 0 };
 const NO_SECTION = 'بلا قسم';
-const LIB_DEFAULTS = { cats: null, folders: 'section', out: 'subjects', order: 'section', skipLog: false, maxPar: 12 };
+const LIB_DEFAULTS = { cats: null, folders: 'section', out: 'subjects', order: 'section', skipLog: false, maxPar: 64 };
 S.lib = Object.assign({}, LIB_DEFAULTS, S.lib || {});
+if (!S.lib.v311) { S.lib.maxPar = Math.max(64, +S.lib.maxPar || 0); S.lib.v311 = 1; saveSettings(); }   // 3.11: the site answers 48 at once with ~290 pages/s and 96 with ~425, no errors (measured 2026-12-11)
 const sectionOf = id => { const b = CAT.books[id]; return (b && b.c && b.c[0]) || NO_SECTION; };
 const libCatsAll = () => CATS.concat(NO_SECTION);
 
 /* adaptive speed: more parallel requests while the site answers quickly, fewer as soon as it slows down or errs */
 function makePacer(max) {
-  const P = { c: Math.min(4, max), min: 1, max, active: 0, lat: [], meds: [], hold: 0, rateT: [] };
+  /* one gate for every request of the run (all books share it). It opens fast and only closes on errors. A request
+     that finishes hands its place straight to one that waits (no timers: Chrome slows timers in a background tab to
+     once a second, or once a minute after 5 minutes, which used to leave the gate half empty for long stretches). */
+  const P = { c: Math.min(16, max), min: 4, max, active: 0, lat: [], rateT: [], q: [], errT: 0, okN: 0 };
+  P.limit = () => Math.min(P.c, P.max);
+  P.pump = () => {
+    while (P.q.length && P.active < P.limit()) {
+      const w = P.q.shift();
+      if (w.done) continue;
+      w.done = true; P.active++; w.res(true);            // the place is given to the waiting request directly
+    }
+  };
   P.record = (ms, ok) => {
     const now = performance.now();
-    if (!ok) { P.c = Math.max(P.min, Math.floor(P.c * 0.6)); P.hold = now + 4000; P.lat = []; return; }
+    if (!ok) { P.c = Math.max(P.min, Math.floor(P.c * 0.75)); P.errT = now; P.okN = 0; return; }
     P.rateT.push(now); while (P.rateT.length > 2 && now - P.rateT[0] > 30000) P.rateT.shift();
-    P.lat.push(ms);
-    if (P.lat.length >= 12) {
-      const med = P.lat.slice().sort((a, b) => a - b)[6];
-      P.meds.push(med); if (P.meds.length > 20) P.meds.shift();
-      const base = Math.min(...P.meds);
-      if (med <= base * 1.6) { if (P.c < P.max) P.c++; }
-      else if (med > base * 2.5) P.c = Math.max(P.min, P.c - 1);
-      P.lat = [];
-    }
+    if (++P.okN >= 8 && now - P.errT > 3000 && P.c < P.max) { P.c = Math.min(P.max, P.c + 4); P.okN = 0; P.pump(); }
+    if (P.c > P.max) P.c = P.max;
   };
   P.rate = () => P.rateT.length > 2 ? (P.rateT.length - 1) / Math.max(0.001, (P.rateT[P.rateT.length - 1] - P.rateT[0]) / 1000) : 0;
   P.acquire = async (halt = null) => {
     const off = () => LIB.stop || (halt && halt());
-    while (P.active >= P.c || performance.now() < P.hold || LIB.paused) { if (off()) return false; await sleep(40); }
-    if (off()) return false;
-    P.active++; return true;
+    for (;;) {
+      if (off()) return false;
+      if (LIB.paused) { await sleep(250); continue; }
+      if (P.active < P.limit() && !P.q.length) { P.active++; return true; }
+      const got = await new Promise(res => {
+        const w = { done: false, res };
+        P.q.push(w);
+        sleep(3000).then(() => { if (!w.done) { w.done = true; const i = P.q.indexOf(w); if (i >= 0) P.q.splice(i, 1); res(false); } });   // only to notice stop / skip / pause
+      });
+      if (got) { if (off()) { P.release(); return false; } return true; }
+    }
   };
+  P.release = () => { P.active--; P.pump(); };
   return P;
+}
+/* one page for the whole-library download: no shared slow-down after errors (the gate above handles that),
+   never Chrome's cache, and a request the site does not answer within 45 s is dropped and asked again */
+async function getPage(path) {
+  let err;
+  for (let a = 0; a < 3; a++) {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 45000);
+    try {
+      const r = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: ac.signal });
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return new TextDecoder('utf-8').decode(await r.arrayBuffer());
+    } catch (e) { err = e.name === 'AbortError' ? new Error('لم يردّ الموقع خلال 45 ث') : e; }
+    finally { clearTimeout(t); }
+    if (LIB.stop || a === 2) break;
+    await sleep(1000 * (a + 1) * (a + 1));
+  }
+  throw err || new Error('فشل الجلب');
 }
 async function paced(P, path, halt = null) {
   if (!(await P.acquire(halt))) return { stopped: true };
   const t0 = performance.now();
-  try { const html = await getHTML(path, 3); P.record(performance.now() - t0, true); return { html }; }
+  try { const html = await getPage(path); P.record(performance.now() - t0, true); return { html }; }
   catch (e) { P.record(0, false); return { err: e }; }
-  finally { P.active--; }
+  finally { P.release(); }
 }
-async function pool(items, P, fn) {
+async function pool(items, P, fn, width) {
   let i = 0;
   const w = async () => { while (i < items.length && !LIB.stop) { await fn(items[i++]); } };
-  await Promise.all(Array.from({ length: Math.max(1, P.max) }, w));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(items.length, width || P.max)) }, w));
 }
 
 /* step 1: volumes, page ranges and (if needed) indexes of one book */
 async function prepareBook(id, P, needToc) {
   let r = await paced(P, bookPath(id, '1', 1)), info = r.html && parsePage(r.html);
   if (!info && !r.stopped) { r = await paced(P, `/${id}`); info = r.html && parsePage(r.html); }
+  for (let a = 0; !info && !r.stopped && a < 4 && !LIB.stop; a++) {        // the site busy for a moment: ask again before giving up
+    await sleep(3000 * (a + 1));
+    r = await paced(P, bookPath(id, '1', 1)); info = r.html && parsePage(r.html);
+  }
   if (r.stopped) return { id, stopped: true };
   if (!info) throw new Error(r.err ? r.err.message : 'لم يُعثر على الكتاب في الموقع');
   const vols = info.volumes.length ? info.volumes : [info.vol || '1'];
@@ -2025,71 +2068,85 @@ async function prepareBook(id, P, needToc) {
   const mem = new Map();
   R[firstVol] = [info.first || 1, info.last || info.page || 1];
   if (info.toc) TOCLINK[id + '|' + firstVol] = info.toc;
-  mem.set(pageKey(id, firstVol, info.page || 1), { b: info.body, f: info.foot });
-  await pool(vols.filter(v => !R[v]), P, async v => {
-    let x = await paced(P, bookPath(id, v, 1)), inf = x.html && parsePage(x.html);
-    if (!inf && !x.stopped) { x = await paced(P, `/${id}/${encodeURIComponent(v)}`); inf = x.html && parsePage(x.html); }
-    if (inf) { const pg = inf.page || 1; R[v] = [inf.first || pg, inf.last || pg]; if (inf.toc) TOCLINK[id + '|' + v] = inf.toc; mem.set(pageKey(id, v, pg), { b: inf.body, f: inf.foot }); }
-  });
+  if (hasText(info)) mem.set(pageKey(id, firstVol, info.page || 1), { b: info.body, f: info.foot });   // a page with no text is fetched and checked like the others
+  const volInfo = async v => {
+    for (let a = 0; a < 5 && !LIB.stop; a++) {
+      let x = await paced(P, bookPath(id, v, 1)), inf = x.html && parsePage(x.html);
+      if (!inf && !x.stopped) { x = await paced(P, `/${id}/${encodeURIComponent(v)}`); inf = x.html && parsePage(x.html); }
+      if (x.stopped) return;
+      if (inf) { const pg = inf.page || 1; R[v] = [inf.first || pg, inf.last || pg]; if (inf.toc) TOCLINK[id + '|' + v] = inf.toc; if (hasText(inf)) mem.set(pageKey(id, v, pg), { b: inf.body, f: inf.foot }); return; }
+      await sleep(3000 * (a + 1));
+    }
+  };
+  await pool(vols.filter(v => !R[v]), P, volInfo);
+  const lost = vols.filter(v => !R[v]);
+  if (lost.length && !LIB.stop) throw new Error(`تعذّر معرفة صفحات ${lost.length === 1 ? 'الجزء ' + lost[0] : 'الأجزاء ' + lost.join('، ')}`);
   await saveRanges(id);
   const tocs = {};
-  if (needToc && !LIB.stop) await pool(vols.filter(v => R[v]), P, async v => { try { tocs[v] = await loadToc(id, v); } catch (e) {} });
+  if (needToc && !LIB.stop) await pool(vols.filter(v => R[v]), P, async v => { try { tocs[v] = await loadToc(id, v); } catch (e) {} }, 8);
   return { id, title: info.title || (CAT.books[id] && CAT.books[id].t) || ('كتاب ' + id), author: info.author || (CAT.books[id] && CAT.books[id].a) || '', vols, R, mem, tocs };
 }
 
-/* step 2: every page of the book, kept in memory (not in the browser's storage) */
+/* step 2: every page of the book, kept in memory (not in the browser's storage).
+   No page is ever left out: a page that fails is asked for again and again (with growing pauses, while the other
+   books keep downloading), and a page that arrives with no text is asked for a second time before it is accepted as
+   a page the site itself shows empty (a picture of the title page, or a blank page). */
+const RETRY_WAITS = [2, 5, 10, 20, 30, 60, 60, 120, 120, 300, 300];    // seconds; ~17 minutes in all before «ناقص»
 async function fetchBookPages(prep, P, cur) {
   const id = prep.id;
   const halt = () => LIB.stop || LIB.skip === id;     // «skip this book» pressed
   const plan = prep.vols.filter(v => prep.R[v]).map(v => ({ vol: v, from: prep.R[v][0], to: prep.R[v][1] }));
   const recs = new Map(prep.mem);
   for (const p of plan) (await IDB.prefix('pages', `${id}|${p.vol}|`)).forEach((v, k) => { if (goodRec(v) && !recs.has(k)) recs.set(k, v); });
-  const todo = [];
+  let todo = [];
   for (const p of plan) for (let pg = p.from; pg <= p.to; pg++) if (!recs.has(pageKey(id, p.vol, pg))) todo.push([p.vol, pg]);
   cur.total = plan.reduce((a, p) => a + p.to - p.from + 1, 0); cur.done = cur.total - todo.length;
-  const failed = [];
+  const why = new Map();                               // page → last reason it failed
+  const seenEmpty = new Set();                         // pages that came with no text once
+  const n404 = new Map();
   const one = async ([v, pg]) => {
-    if (halt()) { failed.push([v, pg]); return; }
+    const k = pageKey(id, v, pg);
+    if (recs.has(k) || halt()) return;
     const r = await paced(P, bookPath(id, v, pg), halt);
     if (r.stopped) return;
-    if (r.err) { failed.push([v, pg]); return; }
-    if (r.html == null) { recs.set(pageKey(id, v, pg), { b: '', f: '', e: 1 }); cur.done++; return; }
+    if (r.err) { why.set(k, r.err.message); return; }
+    if (r.html == null) { why.set(k, 'الموقع يرد بأن الصفحة غير موجودة (404)'); n404.set(k, (n404.get(k) || 0) + 1); return; }
     const c = parsePageFast(r.html);
-    if (!c) { failed.push([v, pg]); P.record(0, false); return; }
-    recs.set(pageKey(id, v, pg), { b: c.body, f: c.foot });
+    if (!c) { why.set(k, 'وصلت صفحة لا تحوي خانة نص الكتاب'); P.record(0, false); return; }
+    if (!hasText(c) && !seenEmpty.has(k)) { seenEmpty.add(k); why.set(k, 'empty-once'); return; }   // ask once more before accepting
+    recs.set(k, pageRec(c)); why.delete(k);
     cur.done++; LIB.sessionPages++; LIB.st.totals.pages++; LIB.st.totals.bytesIn += r.html.length;
   };
   await pool(todo, P, one);
-  if (failed.length && !halt()) {                       // one more, gentle round for pages that failed
-    const again = failed.splice(0);
-    for (const vp of again) {
-      if (halt()) { failed.push(vp); continue; }
-      await sleep(800);
-      try {
-        const html = await getHTML(bookPath(id, vp[0], vp[1]), 3), c = html && parsePageFast(html);
-        if (html == null) { recs.set(pageKey(id, vp[0], vp[1]), { b: '', f: '', e: 1 }); cur.done++; }
-        else if (c) { recs.set(pageKey(id, vp[0], vp[1]), { b: c.body, f: c.foot }); cur.done++; LIB.sessionPages++; LIB.st.totals.pages++; }
-        else failed.push(vp);
-      } catch (e) { failed.push(vp); }
-    }
-  }
-  for (let round = 1; round <= 2 && !halt(); round++) {
-    const c = await completeness(id, plan, recs);
-    if (!c.miss.length) break;
-    await sleep(2000 * round);
-    for (const [v, pg] of c.miss) {
+  for (let round = 0; !halt(); round++) {
+    todo = todo.filter(([v, pg]) => !recs.has(pageKey(id, v, pg)));
+    if (!todo.length) break;
+    const onlyChecks = todo.every(([v, pg]) => why.get(pageKey(id, v, pg)) === 'empty-once');
+    if (!onlyChecks) {
+      if (round >= RETRY_WAITS.length) break;
+      if (todo.every(([v, pg]) => (n404.get(pageKey(id, v, pg)) || 0) >= 4)) break;
+      cur.phase = `إعادة طلب ${pagesTxt(todo.length)} (المحاولة ${round + 1})`;
+      await sleep(RETRY_WAITS[round] * 1000);    // one timer, not a chain: Chrome stretches chained timers to a minute each in a background tab
       if (halt()) break;
-      const r = await paced(P, bookPath(id, v, pg), halt), x = r.html && parsePageFast(r.html);
-      if (x) recs.set(pageKey(id, v, pg), { b: x.body, f: x.foot });
-    }
+    } else cur.phase = `التحقق من ${pagesTxt(todo.length)} بلا نص`;
+    await pool(todo, P, one);
+    cur.phase = 'جلب الصفحات';
   }
-  return { plan, recs, failed: (await completeness(id, plan, recs)).miss };
+  const c = await completeness(id, plan, recs);
+  c.why = c.miss.map(([v, pg]) => why.get(pageKey(id, v, pg))).filter(x => x && x !== 'empty-once');
+  return { plan, recs, failed: c.miss, why: c.why };
 }
 
 /* step 3: write the book's files into the chosen folder layout */
 async function libDir(parts) {
   let d = LIB.dir;
-  for (const name of parts) if (name) d = await d.getDirectoryHandle(name, { create: true });
+  for (const name of parts) if (name) {
+    try { d = await d.getDirectoryHandle(name, { create: true }); }
+    catch (e) {
+      const plain = name.replace(/[^\p{L}\p{M}\p{N} ()\[\]_.،-]+/gu, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') || 'book';
+      d = await d.getDirectoryHandle(plain, { create: true });
+    }
+  }
   return d;
 }
 async function writeBook(prep, plan, recs, opts, o, comp = '') {
@@ -2157,10 +2214,18 @@ async function readLibCsv(dir) {
   } catch (e) { return null; }
 }
 const saveLib = () => IDB.set('kv', 'lib', LIB.st).catch(() => {});
+let saveLibT = 0, saveLibQ = null;
+const saveLibSoon = () => {
+  if (saveLibQ) return;
+  const wait = Math.max(0, 3000 - (Date.now() - saveLibT));
+  saveLibQ = sleep(wait).then(async () => { saveLibQ = null; saveLibT = Date.now(); await saveLib(); });
+};
+const LIB_BOOKS = 8;                     // books downloaded at the same time; they share the one gate of requests
 const libBad = v => v === 'failed' || v === 'incomplete' || v === 'skipped';
 function libBusy() { try { return LIB.running; } catch (e) { return false; } }
 
 function libSelection() {
+  try { const only = JSON.parse(localStorage.getItem('faqaha-lib-only') || 'null'); if (Array.isArray(only) && only.length) return only.map(String); } catch (e) {}   // testing: just these books
   const cats = new Set(S.lib.cats || libCatsAll());
   const hist = new Set(state.history.map(h => String(h.bookId)));
   let ids = Object.keys(CAT.books).filter(id => cats.has(sectionOf(id)) && !(S.lib.skipLog && hist.has(id)));
@@ -2210,10 +2275,10 @@ function libRate(win) {                        // pages per second over the last
   return t1 - t0 >= 5000 ? (p1 - p0) / ((t1 - t0) / 1000) : 0;
 }
 function libRemainingPages(st) {               // the real page count of every book still to do, as the catalogue gives it
-  const cur = LIB.cur, avg = libAvgPages();
+  const curs = LIB.curs || new Map(), avg = libAvgPages();
   let n = 0;
-  for (const id of st.order) { if (st.status[id] || (cur && cur.id === id)) continue; n += libPagesOf(id) || avg; }
-  if (cur && !st.status[cur.id]) n += cur.total ? Math.max(0, cur.total - cur.done) : (libPagesOf(cur.id) || avg);
+  for (const id of st.order) { if (st.status[id] || curs.has(id)) continue; n += libPagesOf(id) || avg; }
+  for (const c of curs.values()) if (!st.status[c.id]) n += c.total ? Math.max(0, c.total - c.done) : (libPagesOf(c.id) || avg);
   return n;
 }
 function libKeepSpeed() {                      // after a real run, its own average becomes the estimate shown before the next one
@@ -2251,6 +2316,7 @@ function renderLibDash() {
   const n = st.order.length, vals = Object.values(st.status);
   const done = vals.filter(v => v === 'done').length, bad = vals.filter(libBad).length;
   const left = n - vals.length;
+  let inBooks = 0; for (const id of st.order) if (st.status[id] === 'done' && st.info[id]) inBooks += st.info[id].n || 0;   // pages in the written books (a page asked twice counts once)
   libTick();
   if (LIB.running && performance.now() - (LIB.sumAt || 0) > 5000) { LIB.sumAt = performance.now(); renderLibSummary(); }   // keep the line above live too
   const act = LIB.meter ? LIB.meter.active / 1000 : 0;
@@ -2265,10 +2331,10 @@ function renderLibDash() {
     <div><span>الكتب</span><b>${(done + bad).toLocaleString('en')} / ${n.toLocaleString('en')}</b>${bad ? `<i>منها ${bad} ناقص أو فاشل أو متخطى</i>` : ''}</div>
     <div><span>السرعة الآن</span><b>${LIB.running ? rateNow.toFixed(1) : '—'}</b><i>${LIB.running ? `صفحة/ث في آخر 30 ث، ${LIB.P ? LIB.P.c : 0} طلبات متزامنة` : 'متوقف'}</i></div>
     <div><span>المتبقي تقريباً</span><b>${LIB.running ? fmtDur(eta) : '—'}</b><i>نحو ${pagesShort(remP)} صفحة، بمعدل آخر 15 د ${rateRecent.toFixed(1)} ص/ث (متوسط الجلسة ${rateAvg.toFixed(1)})</i></div>
-    <div><span>كُتب على القرص</span><b>${fmtBytes(st.totals.bytesOut)}</b><i>${st.totals.pages.toLocaleString('en')} صفحة جُلبت</i></div>
+    <div><span>كُتب على القرص</span><b>${fmtBytes(st.totals.bytesOut)}</b><i>${inBooks.toLocaleString('en')} صفحة في الكتب</i></div>
    </div>
-   ${c ? `<div class="msg">${LIB.paused ? '<b>متوقف مؤقتاً.</b> ' : ''}الآن: <b>${esc(c.title || ('كتاب ' + c.id))}</b> (${esc(sectionOf(c.id))}) — ${esc(c.phase)}${c.total ? ` ${c.done.toLocaleString('en')} / ${c.total.toLocaleString('en')} صفحة` : ''}</div>` : ''}
-   ${st.lastErr ? `<div class="msg">آخر خطأ: ${esc(st.lastErr)}</div>` : ''}`;
+   ${LIB.curs && LIB.curs.size ? `<div class="msg">${LIB.paused ? '<b>متوقف مؤقتاً.</b> ' : ''}الآن ${LIB.curs.size} كتب معاً:<br>${[...LIB.curs.values()].map(x => `<b>${esc(x.title || ('كتاب ' + x.id))}</b> — ${esc(x.phase)}${x.total ? ` ${x.done.toLocaleString('en')} / ${x.total.toLocaleString('en')}` : ''}`).join('<br>')}</div>` : ''}
+   ${st.lastErr && !st.finished ? `<div class="msg">آخر خطأ: ${esc(st.lastErr)}</div>` : ''}`;
   if (LIB.running && c) status(`<b>تنزيل المكتبة</b>: ${done + bad} / ${n} كتاباً — ${esc(c.title || '')} ${c.total ? c.done + '/' + c.total : ''} — ${rateNow.toFixed(1)} ص/ث`, (done + bad) / n * 100);
 }
 
@@ -2282,7 +2348,8 @@ $('#libAllCats').onclick = () => { S.lib.cats = null; saveSettings(); renderLibS
 $('#libNoCats').onclick = () => { S.lib.cats = []; saveSettings(); renderLibSetup(); };
 $$('[data-libk]').forEach(el => el.addEventListener('change', () => {
   const k = el.dataset.libk;
-  if (el.type === 'radio') { if (el.checked) S.lib[k] = el.value; } else if (el.type === 'checkbox') S.lib[k] = el.checked; else S.lib[k] = Math.max(1, Math.min(24, +el.value || 12));
+  if (el.type === 'radio') { if (el.checked) S.lib[k] = el.value; } else if (el.type === 'checkbox') S.lib[k] = el.checked; else S.lib[k] = Math.max(1, Math.min(96, +el.value || 64));
+  if (k === 'maxPar') { if (LIB.P) LIB.P.max = S.lib.maxPar; if (LIB.st && LIB.st.opts) LIB.st.opts.maxPar = S.lib.maxPar; }
   saveSettings(); renderLibSummary();
 }));
 $('#libPick').onclick = async () => {
@@ -2377,17 +2444,62 @@ async function libStart() {
     if (prev) prev.forEach(id => { if (st.order.includes(id)) st.status[id] = 'done'; });
     if (!(await ask(`سيبدأ تنزيل ${order.length.toLocaleString('en')} كتاباً إلى المجلد «${LIB.dir.name}».\nقد يستغرق ذلك أياماً؛ أبقِ هذا التبويب مفتوحاً والجهاز يعمل. يمكنك الإيقاف والمتابعة في أي وقت.`, 'ابدأ', false))) { LIB.st = null; return; }
   }
+  st.order.forEach(id => { if (libBad(st.status[id])) delete st.status[id]; });   // books that did not complete before are tried again
+  st.finished = false; st.lastErr = '';          // an error of an earlier run no longer stands (its book is tried again)
+  st.opts.maxPar = S.lib.maxPar;                // the number set now, not the one saved when the run began
   LIB.running = true; LIB.stop = false; LIB.paused = false; LIB.sessionStart = performance.now(); LIB.sessionPages = 0; libMeterReset();
   const P = LIB.P = makePacer(st.opts.maxPar);
   const needToc = st.opts.out === 'subjects' || st.fmt.subjMarks;
   renderLibSummary();
   clearInterval(LIB.timer); LIB.timer = setInterval(renderLibDash, 1000);
   log(`بدء تنزيل المكتبة: ${st.order.length} كتاباً، المتبقي ${st.order.length - Object.keys(st.status).length}.`);
-  const pending = () => st.order.filter(id => !st.status[id]);
-  let nextPrep = null;
-  const startPrep = id => ({ id, p: prepareBook(id, P, needToc).then(x => x, e => ({ id, error: e })) });
+  const pending = () => st.order.filter(id => !st.status[id] && !LIB.curs.has(id));
+  LIB.curs = new Map();
+  const doBook = async id => {
+    const bookT0 = Date.now();
+    const cur = { id, title: (CAT.books[id] && CAT.books[id].t) || '', phase: 'تحضير الأجزاء والفهارس…', done: 0, total: 0, t0: bookT0 };
+    LIB.curs.set(id, cur); LIB.cur = cur;
+    try {
+      let prep;
+      try { prep = await prepareBook(id, P, needToc); } catch (e) { prep = { id, error: e }; }
+      if (LIB.stop || prep.stopped) return;
+      const skipNote = () => { st.status[id] = 'skipped'; st.info[id] = { t: prep.title || cur.title, a: prep.author, n: cur.total, e: 'تُخطّي بطلبك، فلم يُكتب' }; log(`↷ ${prep.title || cur.title || id}: تُخطّي.`, 'e'); };
+      if (LIB.skip === id) skipNote();
+      else if (prep.error) {
+        st.status[id] = 'failed'; st.info[id] = { e: friendlyError(prep.error) }; st.lastErr = `${id}: ${st.info[id].e}`;
+        log(`✗ الكتاب ${id}: ${st.info[id].e}`, 'e');
+      } else {
+        cur.title = prep.title; cur.phase = 'جلب الصفحات';
+        const { plan, recs, failed, why } = await fetchBookPages(prep, P, cur);
+        if (LIB.stop) return;
+        if (LIB.skip === id) skipNote();
+        else if (failed.length) {                               // an incomplete book is never written
+          const reason = why && why.length ? ` — ${[...new Set(why)].slice(0, 2).join('؛ ')}` : '';
+          st.status[id] = 'incomplete'; st.info[id] = { t: prep.title, a: prep.author, n: cur.total, e: `ناقص ${pagesTxt(failed.length)} (${missList(failed)})${reason}، فلم يُكتب` };
+          st.lastErr = `${prep.title}: ${st.info[id].e}`; log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
+        } else try {
+          cur.phase = 'كتابة الملفات';
+          const comp = await completeness(prep.id, plan, recs);
+          const w = await writeBook(prep, plan, recs, st.opts, st.fmt, compLine(comp));
+          st.status[id] = 'done';
+          st.info[id] = { t: prep.title, a: prep.author, n: cur.total, f: w.files, p: w.path, e: '', z: comp.empty.length || undefined };
+          st.totals.books++;
+          log(`✓ ${prep.title}: ${(cur.total || 0).toLocaleString('en')} صفحة${comp.empty.length ? ` (منها ${comp.empty.length} بلا نص في الموقع)` : ''}، ${w.files} ملف — المدة: ${fmtElapsed(Date.now() - bookT0)}.`, 's');
+        } catch (e) {
+          st.status[id] = 'failed'; st.info[id] = { t: prep.title, a: prep.author, e: friendlyError(e) }; st.lastErr = `${prep.title}: ${st.info[id].e}`;
+          log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
+        }
+      }
+      saveLibSoon();
+      if (Object.keys(st.status).length % 25 === 0) writeLibCsv();
+    } finally {
+      LIB.curs.delete(id);
+      if (LIB.cur === cur) LIB.cur = LIB.curs.size ? [...LIB.curs.values()].pop() : null;
+      if (LIB.skip === id) LIB.skip = null;
+    }
+  };
   try {
-    for (let pass = 0; pass < 2 && !LIB.stop; pass++) {
+    for (let pass = 0; pass < 3 && !LIB.stop; pass++) {
     if (pass) {
       const bad = st.order.filter(x => st.status[x] === 'incomplete' || st.status[x] === 'failed');
       if (!bad.length) break;
@@ -2395,46 +2507,12 @@ async function libStart() {
       for (let t = 0; t < 60 && !LIB.stop; t++) await sleep(500);
       if (LIB.stop) break;
       bad.forEach(x => { delete st.status[x]; });
-      nextPrep = null;
     }
-    let list = pending(), k = 0;
-    while (k < list.length && !LIB.stop) {
-      const id = list[k];
-      const bookT0 = Date.now();
-      LIB.skip = null;
-      LIB.cur = { id, title: (CAT.books[id] && CAT.books[id].t) || '', phase: 'تحضير الأجزاء والفهارس…', done: 0, total: 0 };
-      const prep = nextPrep && nextPrep.id === id ? await nextPrep.p : await startPrep(id).p;
-      nextPrep = list[k + 1] ? startPrep(list[k + 1]) : null;   // the next book gets ready while this one downloads
-      if (LIB.stop || prep.stopped) break;
-      const skipNote = () => { st.status[id] = 'skipped'; st.info[id] = { t: prep.title || LIB.cur.title, a: prep.author, n: LIB.cur.total, e: 'تُخطّي بطلبك، فلم يُكتب' }; log(`↷ ${prep.title || LIB.cur.title || id}: تُخطّي.`, 'e'); NET.penalty = 0; };
-      if (LIB.skip === id) skipNote();
-      else if (prep.error) {
-        st.status[id] = 'failed'; st.info[id] = { e: friendlyError(prep.error) }; st.lastErr = `${id}: ${st.info[id].e}`;
-        log(`✗ الكتاب ${id}: ${st.info[id].e}`, 'e');
-      } else {
-        LIB.cur.title = prep.title; LIB.cur.phase = 'جلب الصفحات';
-        const { plan, recs, failed } = await fetchBookPages(prep, P, LIB.cur);
-        if (LIB.stop) break;
-        if (LIB.skip === id) skipNote();
-        else if (failed.length) {                               // an incomplete book is never written
-          st.status[id] = 'incomplete'; st.info[id] = { t: prep.title, a: prep.author, n: LIB.cur.total, e: `ناقص ${pagesTxt(failed.length)} (${missList(failed)})، فلم يُكتب` };
-          st.lastErr = `${prep.title}: ${st.info[id].e}`; log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
-        } else try {
-          LIB.cur.phase = 'كتابة الملفات';
-          const w = await writeBook(prep, plan, recs, st.opts, st.fmt, compLine(await completeness(prep.id, plan, recs)));
-          st.status[id] = 'done';
-          st.info[id] = { t: prep.title, a: prep.author, n: LIB.cur.total, f: w.files, p: w.path, e: '' };
-          st.totals.books++;
-          log(`✓ ${prep.title}: ${(LIB.cur.total || 0).toLocaleString('en')} صفحة، ${w.files} ملف — المدة: ${fmtElapsed(Date.now() - bookT0)}.`, 's');
-        } catch (e) {
-          st.status[id] = 'failed'; st.info[id] = { t: prep.title, a: prep.author, e: friendlyError(e) }; st.lastErr = `${prep.title}: ${st.info[id].e}`;
-          log(`✗ ${prep.title}: ${st.info[id].e}`, 'e');
-        }
-      }
-      await saveLib();
-      if (Object.keys(st.status).length % 10 === 0) await writeLibCsv();
-      k++;
-    }
+    const list = pending();
+    let k = 0;
+    const bookWorker = async () => { while (k < list.length && !LIB.stop) { const id = list[k++]; if (!st.status[id]) await doBook(id); } };
+    await Promise.all(Array.from({ length: LIB_BOOKS }, bookWorker));
+    await saveLib();
     }
     const nBad = st.order.filter(x => st.status[x] === 'incomplete' || st.status[x] === 'failed').length;
     if (!LIB.stop && !pending().length && nBad) {
@@ -2450,7 +2528,7 @@ async function libStart() {
   } finally {
     LIB.stop = true;                          // ends the next book's preparation too
     await saveLib(); await writeLibCsv();
-    LIB.running = false; LIB.cur = null; clearInterval(LIB.timer);
+    LIB.running = false; LIB.cur = null; LIB.curs = new Map(); clearInterval(LIB.timer);
     libKeepSpeed();
     renderLibSummary(); renderLibDash();
     const nDone = Object.keys(st.status).length;
