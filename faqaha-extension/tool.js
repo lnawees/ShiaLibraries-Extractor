@@ -872,6 +872,8 @@ window.__faqahaTool = {
   version: VERSION,
   toggle() { if (host.style.display === 'none') { host.style.display = ''; $('#panel').hidden = false; $('#pill').hidden = true; } else host.style.display = 'none'; },
   destroy() { host.remove(); },
+  lib: () => LIB,                                              // the whole-library run, for checking its progress from the console
+  saveLib: async () => { await saveLib(); await writeLibCsv(); },
 };
 $('#min').onclick = () => { $('#panel').hidden = true; $('#pill').hidden = false; };
 $('#pill').onclick = () => { $('#panel').hidden = false; $('#pill').hidden = true; };
